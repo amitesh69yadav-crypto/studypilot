@@ -1267,14 +1267,34 @@ class StudyPilotRepository(
     val distractors = LocalAiEngine.distractorPool(allTopicsList)
     val concepts = conceptsFor(userId, targetTopicList)
 
-    // How many questions each topic gives: the count is spread, weakest topics first.
+    // How many questions each topic gives: the count is spread, weakest topics first. Questions
+    // already written (the reserve) come first, a few per topic, so the quiz starts without waiting
+    // for the AI; only what's still missing is written now.
+    val askedWords = history.keys.map { LocalAiEngine.keyWords(it.substringBefore("|")) }
+    val ready = targetTopicList.associateWith { t ->
+      savedQuestions(t, config).count { LocalAiEngine.questionKey(it) !in history && !LocalAiEngine.isNearDuplicate(it.questionText, askedWords) }
+    }
     val needs = LinkedHashMap<StudyTopic, Int>()
     var planned = 0
     for ((index, topic) in targetTopicList.withIndex()) {
       if (planned >= maxQuestions) break
-      val n = (maxQuestions - planned).coerceAtMost(questionsPerTopic + if (index < oneMoreFor) 1 else 0)
-      needs[topic] = n
-      planned += n
+      val share = questionsPerTopic + if (index < oneMoreFor) 1 else 0
+      val n = minOf(ready.getValue(topic), maxOf(share, 3), maxQuestions - planned)
+      if (n > 0) { needs[topic] = n; planned += n }
+    }
+    // Still short: the rest of what's ready, before anything has to be written.
+    for (topic in targetTopicList) {
+      if (planned >= maxQuestions) break
+      val have = needs[topic] ?: 0
+      val n = minOf(ready.getValue(topic) - have, maxQuestions - planned)
+      if (n > 0) { needs[topic] = have + n; planned += n }
+    }
+    for ((index, topic) in targetTopicList.withIndex()) {
+      if (planned >= maxQuestions) break
+      val share = questionsPerTopic + if (index < oneMoreFor) 1 else 0
+      val have = needs[topic] ?: 0
+      val n = (share - have).coerceAtMost(maxQuestions - planned)
+      if (n > 0) { needs[topic] = have + n; planned += n }
     }
 
     val done = java.util.concurrent.atomic.AtomicInteger(0)
@@ -1416,7 +1436,9 @@ class StudyPilotRepository(
     existing: List<QuizQuestion>,
     asked: Set<String>,
     concept: ExtractedConcept?,
-    distractors: List<Pair<Long, String>>
+    distractors: List<Pair<Long, String>>,
+    /** Only the model's questions (for the reserve); nothing when no model answers. */
+    modelOnly: Boolean = false
   ): List<QuizQuestion> {
     val known = existing.mapTo(HashSet()) { LocalAiEngine.questionKey(it) } + asked
     val avoid = existing.map { it.questionText }
@@ -1436,13 +1458,17 @@ class StudyPilotRepository(
       if (isNew) knownWords.add(LocalAiEngine.keyWords(q.questionText))
       isNew
     }
-    if (fresh.size < count) {
+    if (fresh.size < count && !modelOnly) {
       val local = buildList {
         // Real questions from definitions, key terms and lists in the material; other topics'
         // definitions make the wrong options.
-        val pool = (if (topic.userId.isNotBlank()) dao.getTopicsForUser(topic.userId).first() else dao.getAllTopics().first())
+        // Wrong options from the same subject, so they're plausible ("Lemma" is no option for a
+        // question on telephone networks); other subjects only when it has too few terms.
+        val others = (if (topic.userId.isNotBlank()) dao.getTopicsForUser(topic.userId).first() else dao.getAllTopics().first())
           .filter { it.id != topic.id && it.sourceType != "IMPORTED_LMS" }
-          .flatMap { com.example.data.ai.LectureQuiz.definitions(it.descriptionNotes) }.take(80)
+        val sameSubject = others.filter { it.subjectId == topic.subjectId }.flatMap { com.example.data.ai.LectureQuiz.definitions(it.descriptionNotes) }
+        val pool = (if (sameSubject.size >= 6) sameSubject else sameSubject + others.filter { it.subjectId != topic.subjectId }
+          .flatMap { com.example.data.ai.LectureQuiz.definitions(it.descriptionNotes) }).take(80)
         addAll(com.example.data.ai.LectureQuiz.questions(topic, count * 3, config.difficulty.takeIf { it != "MIXED" } ?: "MEDIUM", pool).filter { fits(it, config) })
         if (concept != null) {
           // It cycles through question types; ask for extra and keep the allowed ones.
@@ -1460,7 +1486,7 @@ class StudyPilotRepository(
     }
     // Too little material for multiple choice (it needs three wrong options) and no model: a typed-answer
     // question from the notes beats an empty quiz.
-    if (fresh.isEmpty() && existing.isEmpty()) {
+    if (fresh.isEmpty() && existing.isEmpty() && !modelOnly) {
       fresh = LocalAiEngine.questionsFromNotes(topic, count, config.difficulty).filter { LocalAiEngine.questionKey(it) !in known }
     }
     fresh = fresh.take(count).map { it.copy(topicId = topic.id) }
@@ -1468,6 +1494,52 @@ class StudyPilotRepository(
     currentCoroutineContext().ensureActive() // a cancelled look-ahead saves nothing
     val ids = dao.insertQuestions(fresh)
     return fresh.zip(ids) { q, id -> q.copy(id = id) }
+  }
+
+  /**
+   * Keeps [perSubject] unasked questions written by the AI ready for every subject, and for every
+   * uploaded document on its own (its "Make quiz"), so a quiz starts at once from them instead of
+   * waiting for the model. The topics with the fewest ready questions get new ones first. One group
+   * at a time, waiting out a free plan's "slow down", so it doesn't use up the limits the student's
+   * own requests need. Nothing is written when no model is set up (built-in questions are instant
+   * anyway). [onlySubjectIds] limits it to some subjects. Returns how many questions were written.
+   */
+  suspend fun topUpQuestionReserve(userId: String, config: QuizConfig, perSubject: Int = 10, onlySubjectIds: Set<Long>? = null): Int {
+    if (ai.quizBackends().isEmpty()) return 0
+    val all = (if (userId.isNotBlank()) dao.getTopicsForUser(userId).first() else dao.getAllTopics().first())
+      .filter { it.sourceType != "IMPORTED_LMS" }
+    val history = askedHistory(userId)
+    val askedWords = history.keys.map { LocalAiEngine.keyWords(it.substringBefore("|")) }
+    val distractors = LocalAiEngine.distractorPool(all)
+    val written = java.util.concurrent.atomic.AtomicInteger()
+    // A document's topics are a group of their own; the rest of a subject's topics are another.
+    val groups = all.filter { onlySubjectIds == null || it.subjectId in onlySubjectIds }
+      .groupBy { t -> t.uploadedFileName?.takeIf { t.sourceType == "COURSE_FILE" && it.startsWith("upload:") } ?: "subject:${t.subjectId}" }
+      // Documents first: they were just added, and "Make quiz" on them is what's waited for.
+      .entries.sortedBy { !it.key.startsWith("upload:") }.map { it.value }
+    for (topics in groups) {
+        run {
+          val ready = topics.associateWith { t ->
+            savedQuestions(t, config).count { LocalAiEngine.questionKey(it) !in history && !LocalAiEngine.isNearDuplicate(it.questionText, askedWords) }
+          }.toMutableMap()
+          var missing = perSubject - ready.values.sum()
+          if (missing <= 0) return@run
+          val concepts = conceptsFor(userId, topics)
+          var failures = 0
+          while (missing > 0 && failures < 3) {
+            currentCoroutineContext().ensureActive()
+            ai.waitForCloud()
+            val topic = ready.minByOrNull { it.value }?.key ?: break
+            val made = writeNewQuestions(topic, minOf(2, missing), config, savedQuestions(topic, config), history.keys, concepts[topic.title], distractors, modelOnly = true)
+            // A topic the model gives nothing for isn't asked again this time.
+            ready[topic] = if (made.isEmpty()) Int.MAX_VALUE else ready.getValue(topic) + made.size
+            if (made.isEmpty()) failures++ else failures = 0
+            missing -= made.size
+            written.addAndGet(made.size)
+          }
+        }
+    }
+    return written.get()
   }
 
   /**

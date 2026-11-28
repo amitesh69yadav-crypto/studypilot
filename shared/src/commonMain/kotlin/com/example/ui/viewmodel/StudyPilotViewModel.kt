@@ -222,6 +222,9 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
 
 
   companion object {
+    /** Unasked AI-written questions kept ready per subject. */
+    const val QUESTION_RESERVE = 10
+
     const val GUEST_USER_ID = "guest_user"
     const val MIN_PASSWORD_LENGTH = 6
     private const val EMAIL_PROVIDER = "Email & Password"
@@ -665,6 +668,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
       kotlinx.coroutines.delay(5_000) // after sign-in and the first sync settle
       refreshConnectionsIfDue()
       runCatching { repository.purgeOrphanQuestions() }
+      topUpReserve()
       resumeUnfinishedReads()
     }
   }
@@ -1889,7 +1893,27 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
   }
 
   /** Reads a document into topics with the API keys best suited to it (see StudyAi.cloudsFor). */
-  private suspend fun scanWithChosenReader(uid: String, id: Long): Boolean = repository.scanDocument(uid, id)
+  private suspend fun scanWithChosenReader(uid: String, id: Long): Boolean =
+    repository.scanDocument(uid, id).also { ok ->
+      // Its subject gets questions ready for a quiz straight away.
+      if (ok) repository.document(id)?.let { topUpReserve(setOf(it.subjectId)) }
+    }
+
+  // --- A reserve of questions per subject, so quizzes start at once ---
+
+  private var reserveJob: Job? = null
+
+  /**
+   * Has the AI write questions ahead (10 per subject, see StudyPilotRepository.topUpQuestionReserve)
+   * in the background. A quiz being made comes first: it stops this, and it starts again after.
+   */
+  private fun topUpReserve(subjectIds: Set<Long>? = null) {
+    val previous = reserveJob
+    reserveJob = viewModelScope.launch {
+      previous?.join()
+      runCatching { repository.topUpQuestionReserve(_currentUser.value.id, _quizConfig.value, QUESTION_RESERVE, subjectIds) }
+    }
+  }
 
   /**
    * Documents whose reading was cut off (the app was closed part way) would show "reading" for ever:
@@ -2543,6 +2567,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
 
   fun startWeekendQuiz(forceWeakOnly: Boolean = false, filterSubjectId: Long? = null, title: String? = null, onlyTopicIds: Set<Long>? = null) {
     lookAhead?.cancel() // the quiz being made now writes what it needs
+    reserveJob?.cancel()
     quizPrepJob?.cancel()
     quizPrepJob = viewModelScope.launch {
       _isAiLoading.value = true
@@ -2594,6 +2619,8 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
       } finally {
         _isAiLoading.value = false
         _quizPrep.value = null
+        // Refill what this quiz took (and anything left from before).
+        topUpReserve()
       }
     }
   }

@@ -538,7 +538,10 @@ fun StudyPilotApp(viewModel: StudyPilotViewModel) {
   }
 }
 
-  // While a quiz is being made: the loading screen, on every page.
+}
+
+  // On every page and in both layouts (the desktop one returns early above): the quiz loading
+  // screen and a ringing alarm.
   com.example.ui.screens.QuizPrepOverlay(viewModel)
 
   ringingAlarmSession?.let { ringingSession ->
@@ -553,6 +556,5 @@ fun StudyPilotApp(viewModel: StudyPilotViewModel) {
       }
     )
   }
-}
 }
 

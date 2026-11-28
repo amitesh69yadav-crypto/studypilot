@@ -108,7 +108,7 @@ internal fun SessionDialogHost(viewModel: StudyPilotViewModel, dialog: SessionDi
 
 /**
  * The day as an orbit: a 24-hour ring of sessions with a legend of where the time goes. Sessions can
- * be moved and stretched on the ring; the expand button opens it large.
+ * be moved and stretched on the ring.
  */
 @Composable
 fun OrbitCard(viewModel: StudyPilotViewModel, date: String, modifier: Modifier = Modifier, title: String = "Orbit") {
@@ -116,7 +116,6 @@ fun OrbitCard(viewModel: StudyPilotViewModel, date: String, modifier: Modifier =
   val (sessions, save) = rememberEditableSessions(viewModel)
   var view by remember { mutableStateOf(OrbitView.Planned) }
   var layers by remember { mutableStateOf(OrbitLayers.Unified) }
-  var expanded by remember { mutableStateOf(false) }
   var dialog by remember { mutableStateOf<SessionDialog?>(null) }
   val blocks = remember(sessions, date) { blocksOn(sessions, date) }
 
@@ -131,7 +130,6 @@ fun OrbitCard(viewModel: StudyPilotViewModel, date: String, modifier: Modifier =
       large = large,
       onView = { view = it },
       onLayers = { layers = it },
-      onExpand = if (large) ({ expanded = false }) else ({ expanded = true }),
       onRetime = { block, s, e -> save(retimed(block, s, e)) },
       onOpen = { dialog = SessionDialog.Edit(it.session) },
       onAddAt = { dialog = SessionDialog.New(date, it) }
@@ -140,17 +138,6 @@ fun OrbitCard(viewModel: StudyPilotViewModel, date: String, modifier: Modifier =
 
   Box(modifier.glass(RoundedCornerShape(26.dp), glass).padding(20.dp)) { panel(false) }
 
-  if (expanded) {
-    Dialog(onDismissRequest = { expanded = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-      Box(
-        Modifier
-          .widthIn(max = 1080.dp)
-          .fillMaxWidth(0.9f)
-          .glass(RoundedCornerShape(30.dp), glass, glass.frost)
-          .padding(28.dp)
-      ) { panel(true) }
-    }
-  }
   SessionDialogHost(viewModel, dialog) { dialog = null }
 }
 
@@ -165,7 +152,6 @@ private fun OrbitPanel(
   large: Boolean,
   onView: (OrbitView) -> Unit,
   onLayers: (OrbitLayers) -> Unit,
-  onExpand: () -> Unit,
   onRetime: (DayBlock, Int, Int) -> Unit,
   onOpen: (DayBlock) -> Unit,
   onAddAt: (Int) -> Unit
@@ -190,12 +176,6 @@ private fun OrbitPanel(
           overflow = TextOverflow.Ellipsis
         )
       }
-      GlassCircleButton(
-        icon = if (large) Icons.Default.Close else Icons.Default.OpenInFull,
-        description = if (large) "Close" else "Expand",
-        glass = glass,
-        onClick = onExpand
-      )
     }
     Spacer(Modifier.height(10.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
