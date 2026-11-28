@@ -135,14 +135,19 @@ class CloudClient(
    * The cloud model, or null when it isn't set up, is paused after a rate limit, or (for
    * [background] work) most of today's budget is used.
    */
-  fun backendOrNull(background: Boolean = false): LlmBackend? {
+  fun backendOrNull(
+    background: Boolean = false,
+    /** False for quiz work: a small model (e.g. Groq's 20b, left once the 120b's daily limit is used) isn't used. */
+    allowSmall: Boolean = true
+  ): LlmBackend? {
     if (!isConfigured || chosenModel().isBlank()) return null
     if (System.currentTimeMillis() < pausedUntil) return null
     if (background && requestsToday >= dailyBudget * BACKGROUND_SHARE) return null
-    return Backend(chosenModel())
+    if (!allowSmall && isSmallModel(chosenModel())) return null
+    return Backend(chosenModel(), allowSmall)
   }
 
-  inner class Backend(private val model: String) : LlmBackend {
+  inner class Backend(private val model: String, val allowSmall: Boolean = true) : LlmBackend {
     override val label = "Cloud · ${model.substringAfterLast('/')}"
     /** The key this model runs on (for its rate-limit pause). */
     val client: CloudClient get() = this@CloudClient
@@ -150,7 +155,7 @@ class CloudClient(
     override suspend fun generate(request: LlmRequest, onPartial: ((String) -> Unit)?): String = withContext(Dispatchers.IO) {
       ensureModels()
       // The model picked before the list was known may not be offered; use one that is.
-      withWorkingModel(chosenModel().ifBlank { model }) { complete(it, request, onPartial) }
+      withWorkingModel(chosenModel().ifBlank { model }, allowSmall) { complete(it, request, onPartial) }
     }
   }
 
@@ -158,7 +163,7 @@ class CloudClient(
    * Runs [block] with [first], and when the provider says that model is gone (retired, "no longer
    * available to new users", not offered to this key) remembers that and tries the next one, a few times.
    */
-  private suspend fun withWorkingModel(first: String, block: (String) -> String): String {
+  private suspend fun withWorkingModel(first: String, allowSmall: Boolean = true, block: (String) -> String): String {
     var current = first
     var tries = 0
     while (true) {
@@ -178,6 +183,8 @@ class CloudClient(
         }
         val next = chosenModel()
         if (next.isBlank() || next in refused) throw e
+        // Quiz work would rather go to another key than to this key's small model.
+        if (!allowSmall && isSmallModel(next)) throw e
         if (next == current) {
           // Only this model: after a timeout, waiting minutes more for it isn't worth it.
           if (timedOut) throw e
@@ -431,6 +438,15 @@ class CloudClient(
   private fun today() = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
 
   companion object {
+    /**
+     * A small, weaker model by its name: "instant", "lite", "mini", "nano", "small", or under 30B
+     * parameters ("gpt-oss-20b", "llama-3.1-8b"). Its quiz questions have more mistakes.
+     */
+    fun isSmallModel(id: String): Boolean =
+      // Whole name parts only ("gemini" isn't "mini").
+      Regex("(?i)(^|[-_/.:])(instant|lite|nano|mini|small)([-_/.:]|$)").containsMatchIn(id) ||
+        Regex("(?i)(\\d+)b\\b").findAll(id).any { (it.groupValues[1].toIntOrNull() ?: 99) < 30 }
+
     private const val ANTHROPIC_VERSION = "2023-06-01"
     private const val BACKGROUND_SHARE = 0.7
     /** Gemini takes a request up to 20 MB; base64 makes the file a third bigger. */

@@ -209,6 +209,56 @@ class KeyRoutingTest {
   }
 
   @Test
+  fun quizzesGoToAnotherKeysMainModelBeforeASmallOne() = runBlocking<Unit> {
+    val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+    var geminiUp = true
+    fun reply(ex: com.sun.net.httpserver.HttpExchange, code: Int, text: String) {
+      val bytes = text.toByteArray(); ex.sendResponseHeaders(code, bytes.size.toLong()); ex.responseBody.use { it.write(bytes) }
+    }
+    fun answer(text: String) = JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", text)))).toString()
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+      createContext("/v1/models") { ex -> reply(ex, 200, JSONObject().put("data", JSONArray().put(JSONObject().put("id", "gpt-oss-120b")).put(JSONObject().put("id", "gpt-oss-20b"))).toString()) }
+      createContext("/v1/chat/completions") { ex ->
+        val model = JSONObject(ex.requestBody.readBytes().decodeToString()).getString("model"); asked += model
+        if (model == "gpt-oss-120b") reply(ex, 429, """{"error":{"message":"Rate limit reached for model on tokens per day (TPD)"}}""") else reply(ex, 200, answer("from $model"))
+      }
+      createContext("/v1beta/openai/chat/completions") { ex ->
+        ex.requestBody.readBytes(); asked += "gemini"
+        if (geminiUp) reply(ex, 200, answer("from gemini")) else reply(ex, 400, """{"error":{"message":"Bad request"}}""")
+      }
+      start()
+    }
+    try {
+      val ai = StudyAi(null).also {
+        it.source = AiSource.CLOUD
+        it.cloud.provider = CloudProvider.CUSTOM
+        it.cloud.customBaseUrl = "http://127.0.0.1:${server.address.port}/v1"
+        it.cloud.apiKey = "k"
+        it.cloud.model = "gpt-oss-120b"
+        it.setOtherKeys(listOf(StudyAi.CloudKey(CloudProvider.GEMINI, "g", "gemini-3-flash")))
+        it.keyFor(CloudProvider.GEMINI)!!.geminiBaseUrlForTests = "http://127.0.0.1:${server.address.port}/v1beta"
+        it.jobProvider = mapOf(com.example.data.ai.AiJob.QUIZ to CloudProvider.CUSTOM) // this key first, as Groq would be
+      }
+      // The big model's day is used up: Gemini writes the quiz, not the 20b.
+      assertEquals("from gemini", ai.prompt("q", preferCloud = true))
+      assertTrue("gpt-oss-20b" !in asked, asked.toString())
+      // Only when no other key answers is the small model used.
+      geminiUp = false
+      assertEquals("from gpt-oss-20b", ai.prompt("q", preferCloud = true))
+    } finally {
+      server.stop(0)
+    }
+  }
+
+  @Test
+  fun smallModelsAreToldApartByName() {
+    val small = listOf("openai/gpt-oss-20b", "llama-3.1-8b-instant", "gemini-2.5-flash-lite", "gpt-4o-mini", "mistral-small-latest")
+    val big = listOf("openai/gpt-oss-120b", "llama-3.3-70b-versatile", "gemini-flash-latest", "gemini-3.8-flash", "claude-haiku-5-5", "deepseek-chat")
+    small.forEach { assertTrue(com.example.data.ai.llm.CloudClient.isSmallModel(it), it) }
+    big.forEach { assertTrue(!com.example.data.ai.llm.CloudClient.isSmallModel(it), it) }
+  }
+
+  @Test
   fun claudeReadsAPdfAsADocument() = runBlocking<Unit> {
     var body: JSONObject? = null
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {

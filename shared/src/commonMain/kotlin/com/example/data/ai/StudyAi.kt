@@ -124,9 +124,16 @@ class StudyAi(
    * Models for quiz work: the cloud chatbot first whenever a key is set (it's fast and writes the best
    * questions), whatever this device's AI setting, then the usual order.
    */
-  suspend fun quizBackends(job: AiJob = AiJob.QUIZ): List<LlmBackend> =
-    if (!quizCloudFirst) backends(AiTask.ANSWER)
-    else (cloudsFor(job).mapNotNull { it.backendOrNull() } + backends(AiTask.ANSWER)).distinctBy { it.label }
+  suspend fun quizBackends(job: AiJob = AiJob.QUIZ): List<LlmBackend> {
+    if (!quizCloudFirst) return backends(AiTask.ANSWER)
+    val keys = cloudsFor(job)
+    // Quiz questions from a key's main model first; when one key is down to a small model (its big
+    // one's daily limit used), the other keys' main models come before it.
+    val main = if (job == AiJob.QUIZ) keys.mapNotNull { it.backendOrNull(allowSmall = false) } else emptyList()
+    // The same model twice only as the last resort that may switch to the key's small model.
+    return (main + keys.mapNotNull { it.backendOrNull() } + backends(AiTask.ANSWER))
+      .distinctBy { it.label to ((it as? CloudClient.Backend)?.allowSmall ?: true) }
+  }
 
   /** Quizzes and document reading use the API key's model first; off uses the AI setting's order. */
   @Volatile var quizCloudFirst: Boolean = true
