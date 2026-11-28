@@ -62,6 +62,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -543,6 +544,21 @@ fun StudyPilotApp(viewModel: StudyPilotViewModel) {
   // On every page and in both layouts (the desktop one returns early above): the quiz loading
   // screen and a ringing alarm.
   com.example.ui.screens.QuizPrepOverlay(viewModel)
+
+  // An API key reached its limit or was rejected: say so until it's closed.
+  val keyAlert by viewModel.keyAlert.collectAsState()
+  keyAlert?.let { message ->
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = { viewModel.dismissKeyAlert() },
+      icon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.WarningAmber, contentDescription = null) },
+      title = { Text("API key limit") },
+      text = { Text(message) },
+      confirmButton = { androidx.compose.material3.TextButton(onClick = { viewModel.dismissKeyAlert() }) { Text("OK") } },
+      dismissButton = {
+        androidx.compose.material3.TextButton(onClick = { viewModel.dismissKeyAlert(); viewModel.navigateTo(Screen.Settings) }) { Text("Open settings") }
+      }
+    )
+  }
 
   ringingAlarmSession?.let { ringingSession ->
     ActiveAlarmAlertDialog(

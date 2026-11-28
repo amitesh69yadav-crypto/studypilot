@@ -48,6 +48,19 @@ class CloudClient(
       else -> provider.baseUrl
     }.trim().trimEnd('/')
   @Volatile var apiKey: String = ""
+    set(value) {
+      // A new key starts afresh: what the old one had used up doesn't apply to it.
+      if (value != field) {
+        refused.clear(); busyUntil.clear(); pausedUntil = 0L; models = null
+      }
+      field = value
+    }
+
+  /** Something the student should know about this key: a limit reached, or the key rejected. */
+  enum class KeyEvent { DAILY_LIMIT, PAUSED, REJECTED }
+
+  /** Told about [KeyEvent]s (with how long the key waits, for [KeyEvent.PAUSED]). */
+  @Volatile var onEvent: ((CloudProvider, KeyEvent, Long) -> Unit)? = null
   /** Blank picks [DEFAULT_MODELS] in order, or the first one the key can use. */
   @Volatile var model: String = ""
 
@@ -416,10 +429,16 @@ class CloudClient(
    * dropped for now and the next one is used; otherwise the key pauses as long as the provider asks.
    */
   private fun rateLimited(code: Int, retryAfter: String?, body: String) {
+    if (code == 401 || code == 403) { onEvent?.invoke(provider, KeyEvent.REJECTED, 0L); return }
     if (code != 429) return
-    if (Regex("(?i)per ?day|daily|RPD|TPD").containsMatchIn(body)) throw LlmException("Daily limit reached for this model")
-    val wait = retryAfter?.toDoubleOrNull()?.times(1000)?.toLong() ?: 60_000L
-    pausedUntil = System.currentTimeMillis() + wait.coerceIn(5_000L, 6 * 3_600_000L)
+    if (Regex("(?i)per ?day|daily|RPD|TPD").containsMatchIn(body)) {
+      onEvent?.invoke(provider, KeyEvent.DAILY_LIMIT, 0L)
+      throw LlmException("Daily limit reached for this model")
+    }
+    val wait = (retryAfter?.toDoubleOrNull()?.times(1000)?.toLong() ?: 60_000L).coerceIn(5_000L, 6 * 3_600_000L)
+    pausedUntil = System.currentTimeMillis() + wait
+    // Free plans pause for seconds all the time; only a long wait is worth telling.
+    if (wait >= 120_000L) onEvent?.invoke(provider, KeyEvent.PAUSED, wait)
   }
 
   private fun errorText(code: Int, body: String): String {

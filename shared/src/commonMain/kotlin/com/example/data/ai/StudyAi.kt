@@ -67,11 +67,20 @@ class StudyAi(
   private val otherKeys = java.util.concurrent.ConcurrentHashMap<CloudProvider, CloudClient>()
 
   /** The student's other saved keys; a client is kept per provider, so its rate-limit pause holds. */
+  /** A key reached a limit or was rejected (see [CloudClient.KeyEvent]); the app warns the student. */
+  @Volatile var onKeyEvent: ((CloudProvider, CloudClient.KeyEvent, Long) -> Unit)? = null
+
+  private val forwardEvent: (CloudProvider, CloudClient.KeyEvent, Long) -> Unit = { p, e, w -> onKeyEvent?.invoke(p, e, w) }
+
+  init {
+    cloud.onEvent = forwardEvent
+  }
+
   fun setOtherKeys(keys: List<CloudKey>) {
     val wanted = keys.filter { it.apiKey.isNotBlank() && it.provider != cloud.provider }.associateBy { it.provider }
     otherKeys.keys.retainAll(wanted.keys)
     wanted.values.forEach { k ->
-      val client = otherKeys.getOrPut(k.provider) { CloudClient().also { it.provider = k.provider } }
+      val client = otherKeys.getOrPut(k.provider) { CloudClient().also { it.provider = k.provider; it.onEvent = forwardEvent } }
       client.apiKey = k.apiKey
       client.model = k.model
       client.customBaseUrl = k.baseUrl

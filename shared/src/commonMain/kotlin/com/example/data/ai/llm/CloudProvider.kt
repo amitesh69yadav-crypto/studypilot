@@ -68,5 +68,20 @@ enum class CloudProvider(
 
   companion object {
     fun byName(name: String?): CloudProvider = entries.firstOrNull { it.name == name } ?: GROQ
+
+    /** Which provider a key is for, from how it looks; null when it can't tell. */
+    fun ofKey(key: String): CloudProvider? {
+      val k = key.trim()
+      return when {
+        k.startsWith("gsk_") -> GROQ
+        k.startsWith("AIza") -> GEMINI
+        k.startsWith("sk-ant-") -> ANTHROPIC
+        k.startsWith("sk-or-") -> OPENROUTER
+        Regex("^sk-[0-9a-f]{32}$").matches(k) -> DEEPSEEK
+        k.startsWith("sk-") -> OPENAI
+        Regex("^[A-Za-z0-9]{32}$").matches(k) -> MISTRAL
+        else -> null
+      }
+    }
   }
 }

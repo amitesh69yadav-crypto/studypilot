@@ -251,6 +251,57 @@ class KeyRoutingTest {
   }
 
   @Test
+  fun aPastedKeyIsRecognised() {
+    // Made-up keys in each provider's format.
+    assertEquals(CloudProvider.GROQ, CloudProvider.ofKey("gsk_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMN"))
+    assertEquals(CloudProvider.GEMINI, CloudProvider.ofKey(" AIzaSyA-abcdefghijklmnopqrstuvwxyz0123 "))
+    assertEquals(CloudProvider.ANTHROPIC, CloudProvider.ofKey("sk-ant-api03-abcdef"))
+    assertEquals(CloudProvider.OPENROUTER, CloudProvider.ofKey("sk-or-v1-abcdef"))
+    assertEquals(CloudProvider.DEEPSEEK, CloudProvider.ofKey("sk-0123456789abcdef0123456789abcdef"))
+    assertEquals(CloudProvider.OPENAI, CloudProvider.ofKey("sk-proj-abcdefGHIJ"))
+    assertEquals(CloudProvider.MISTRAL, CloudProvider.ofKey("AbCdEfGhIjKlMnOpQrStUvWxYz012345"))
+    assertEquals(null, CloudProvider.ofKey("hello"))
+  }
+
+  @Test
+  fun aDailyLimitIsReportedAndANewKeyStartsAfresh() = runBlocking<Unit> {
+    val events = mutableListOf<String>()
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+      createContext("/v1/chat/completions") { ex ->
+        ex.requestBody.readBytes()
+        val auth = ex.requestHeaders.getFirst("Authorization")
+        val (code, text) = when (auth) {
+          "Bearer old" -> 429 to """{"error":{"message":"Rate limit reached on requests per day (RPD)"}}"""
+          "Bearer wrong" -> 401 to """{"error":{"message":"Invalid API Key"}}"""
+          else -> 200 to JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", "ok")))).toString()
+        }
+        val bytes = text.toByteArray(); ex.sendResponseHeaders(code, bytes.size.toLong()); ex.responseBody.use { it.write(bytes) }
+      }
+      start()
+    }
+    try {
+      val ai = StudyAi(null).also {
+        it.source = AiSource.CLOUD
+        it.cloud.provider = CloudProvider.CUSTOM
+        it.cloud.customBaseUrl = "http://127.0.0.1:${server.address.port}/v1"
+        it.cloud.model = "m"
+        it.cloud.apiKey = "old"
+        it.onKeyEvent = { p, e, _ -> events += "$p:$e" }
+      }
+      assertEquals(null, ai.prompt("q"))
+      assertEquals(listOf("CUSTOM:DAILY_LIMIT"), events)
+      // The student puts in a new key: the model the old one used up is tried again.
+      ai.cloud.apiKey = "new"
+      assertEquals("ok", ai.prompt("q"))
+      ai.cloud.apiKey = "wrong"
+      ai.prompt("q")
+      assertEquals("CUSTOM:REJECTED", events.last())
+    } finally {
+      server.stop(0)
+    }
+  }
+
+  @Test
   fun smallModelsAreToldApartByName() {
     val small = listOf("openai/gpt-oss-20b", "llama-3.1-8b-instant", "gemini-2.5-flash-lite", "gpt-4o-mini", "mistral-small-latest")
     val big = listOf("openai/gpt-oss-120b", "llama-3.3-70b-versatile", "gemini-flash-latest", "gemini-3.8-flash", "claude-haiku-5-5", "deepseek-chat")

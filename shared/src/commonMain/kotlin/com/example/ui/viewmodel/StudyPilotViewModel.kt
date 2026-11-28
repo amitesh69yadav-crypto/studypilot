@@ -171,6 +171,101 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
   private val _keyJobs = MutableStateFlow<Map<CloudProvider, List<com.example.data.ai.AiJob>>>(emptyMap())
   val keyJobs: StateFlow<Map<CloudProvider, List<com.example.data.ai.AiJob>>> = _keyJobs.asStateFlow()
 
+  /** Each saved key's latest problem ("Free daily limit reached…"), shown under it in Settings. */
+  private val _keyStatus = MutableStateFlow<Map<CloudProvider, String>>(emptyMap())
+  val keyStatus: StateFlow<Map<CloudProvider, String>> = _keyStatus.asStateFlow()
+
+  /** A key warning to show until the student closes it (a limit reached, a key rejected). */
+  private val _keyAlert = MutableStateFlow<String?>(null)
+  val keyAlert: StateFlow<String?> = _keyAlert.asStateFlow()
+
+  fun dismissKeyAlert() { _keyAlert.value = null }
+
+  /** When each (key, problem) was last announced, so a warning shows once rather than every request. */
+  private val keyWarnedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+  private fun onKeyEvent(provider: CloudProvider, event: com.example.data.ai.llm.CloudClient.KeyEvent, waitMs: Long) {
+    val others = _providersWithKeys.value - provider
+    val takeOver = if (others.isEmpty()) "AI work will be slower until then (add another key in Settings > AI to keep going)."
+      else "${others.joinToString(" and ") { it.label.substringBefore(" (") }} takes over meanwhile."
+    val (status, warning) = when (event) {
+      com.example.data.ai.llm.CloudClient.KeyEvent.DAILY_LIMIT ->
+        "Free daily limit reached on its main model; it resets within a day" to
+          "${provider.label.substringBefore(" (")} API key reached its free daily limit. $takeOver"
+      com.example.data.ai.llm.CloudClient.KeyEvent.PAUSED ->
+        "Too many requests: paused for about ${(waitMs / 60_000).coerceAtLeast(1)} min" to
+          "${provider.label.substringBefore(" (")} API key reached its free limit for now (about ${(waitMs / 60_000).coerceAtLeast(1)} min). $takeOver"
+      com.example.data.ai.llm.CloudClient.KeyEvent.REJECTED ->
+        "The key was rejected: it may be wrong, expired or deleted" to
+          "${provider.label.substringBefore(" (")} rejected your API key. Check it in Settings > AI."
+    }
+    _keyStatus.value = _keyStatus.value + (provider to status)
+    val id = "${provider.name}:${event.name}"
+    val now = System.currentTimeMillis()
+    if (now - (keyWarnedAt[id] ?: 0L) > 6 * 3_600_000L) {
+      keyWarnedAt[id] = now
+      _keyAlert.value = warning
+    }
+  }
+
+  // --- Adding a key: paste it, the app works out the rest ---
+
+  /** Which provider a key is for, from how it looks; null when it can't tell. */
+  fun providerOfKey(key: String): CloudProvider? = CloudProvider.ofKey(key)
+
+
+  /**
+   * Saves a pasted key under the provider it belongs to and checks it. Models, and which key does
+   * which job, are chosen by the app. Returns a message for the student.
+   */
+  fun addApiKey(key: String, provider: CloudProvider? = providerOfKey(key)) {
+    val k = key.trim()
+    if (k.isBlank()) return
+    if (provider == null) {
+      snackbar("Couldn't tell which provider this key is for. Pick it under Advanced and paste the key there.")
+      return
+    }
+    keyPrefs.edit {
+      putString("key_${provider.name}", k)
+      putLong(KEYS_UPDATED_AT, System.currentTimeMillis())
+      // The first key becomes the one tutor chat starts with.
+      if (_providersWithKeys.value.isEmpty()) putString("provider", provider.name)
+    }
+    _providersWithKeys.value = _providersWithKeys.value + provider
+    _keyStatus.value = _keyStatus.value - provider
+    if (provider == _cloudProvider.value || _providersWithKeys.value.size == 1) {
+      _cloudProvider.value = provider
+      _cloudKey.value = k
+      _cloudModel.value = keyPrefs.getString("model_${provider.name}", "") ?: ""
+    }
+    applyCloudConfig()
+    viewModelScope.launch {
+      val client = repository.ai.keyFor(provider)
+      val status = client?.status()
+      snackbar(
+        when {
+          status == null -> "${provider.label} key saved."
+          status.ok -> "${provider.label} key works. The app uses it for " + (repository.ai.jobsByKey()[provider]?.joinToString(", ") { it.label.lowercase() } ?: "backup when another key is busy") + "."
+          else -> "${provider.label} key saved, but it doesn't work yet: ${status.error}"
+        }
+      )
+      if (status != null && !status.ok) _keyStatus.value = _keyStatus.value + (provider to (status.error ?: "Doesn't work"))
+      refreshActiveAi()
+    }
+  }
+
+  /** Removes [provider]'s key from this device (and the paired one). */
+  fun removeApiKey(provider: CloudProvider) {
+    keyPrefs.edit { putString("key_${provider.name}", ""); putLong(KEYS_UPDATED_AT, System.currentTimeMillis()) }
+    _providersWithKeys.value = _providersWithKeys.value - provider
+    _keyStatus.value = _keyStatus.value - provider
+    if (provider == _cloudProvider.value) {
+      val next = _providersWithKeys.value.firstOrNull()
+      if (next != null) selectCloudProvider(next) else { _cloudKey.value = ""; applyCloudConfig() }
+    } else applyCloudConfig()
+    refreshActiveAi()
+  }
+
   /** Uses [provider]'s key for [job] first, or null for Auto. */
   fun setJobProvider(job: com.example.data.ai.AiJob, provider: CloudProvider?) {
     _jobProviders.value = if (provider == null) _jobProviders.value - job else _jobProviders.value + (job to provider)
@@ -662,6 +757,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
   init {
     // Lets the phone-PC sync carry cloud keys (see KeyShare).
     com.example.data.sync.KeyShare.export = ::exportCloudKeys
+    repository.ai.onKeyEvent = ::onKeyEvent
     com.example.data.sync.KeyShare.import = ::importCloudKeys
     repository.ai.quizCloudFirst = aiPrefs.getBoolean("quiz_cloud_first", true)
     viewModelScope.launch {

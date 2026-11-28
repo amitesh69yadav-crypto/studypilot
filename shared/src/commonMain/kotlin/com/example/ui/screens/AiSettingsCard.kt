@@ -167,11 +167,40 @@ private fun CloudSection(viewModel: StudyPilotViewModel) {
 
   SectionTitle(Icons.Default.Key, "API keys", "Use a cloud chatbot for faster, more accurate answers and quizzes.")
   Text(
-    "Pick a provider and paste your own API key. Groq is free and needs no card.",
+    "Paste an API key and you're done: the app recognises the provider, picks the models, and decides which key does what. Add keys from several providers to keep going when one reaches its free limit. Groq is free and needs no card; a Gemini key also reads PDFs.",
     style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant
   )
   Spacer(Modifier.height(8.dp))
+  var newKey by remember { mutableStateOf("") }
+  val detected = viewModel.providerOfKey(newKey)
+  OutlinedTextField(
+    value = newKey,
+    onValueChange = { newKey = it.trim() },
+    label = { Text("Paste an API key") },
+    singleLine = true,
+    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+    supportingText = {
+      Text(
+        when {
+          newKey.isBlank() -> "Groq: console.groq.com/keys · Gemini: aistudio.google.com/apikey"
+          detected != null -> "${detected.label} key"
+          else -> "Unknown key: pick its provider under Advanced"
+        }
+      )
+    },
+    modifier = Modifier.fillMaxWidth()
+  )
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Button(onClick = { viewModel.addApiKey(newKey); newKey = "" }, enabled = newKey.isNotBlank() && detected != null) { Text("Add key") }
+    androidx.compose.material3.TextButton(onClick = { actions.openUrl(com.example.data.ai.llm.CloudProvider.GROQ.keyUrl) }) { Text("Get a free Groq key") }
+    androidx.compose.material3.TextButton(onClick = { actions.openUrl(com.example.data.ai.llm.CloudProvider.GEMINI.keyUrl) }) { Text("Get a Gemini key") }
+  }
+  var advanced by remember { mutableStateOf(false) }
+  KeyJobs(viewModel, withKeys, advanced)
+  Spacer(Modifier.height(8.dp))
+  androidx.compose.material3.TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced: provider, model and which key does what") }
+  if (advanced) {
 
   androidx.compose.material3.ExposedDropdownMenuBox(expanded = pickerOpen, onExpandedChange = { pickerOpen = !pickerOpen }) {
     OutlinedTextField(
@@ -265,14 +294,14 @@ private fun CloudSection(viewModel: StudyPilotViewModel) {
     Spacer(Modifier.height(6.dp))
     Text(it, style = MaterialTheme.typography.bodySmall)
   }
-  KeyJobs(viewModel, withKeys)
+  }
   Spacer(Modifier.height(8.dp))
   Row(verticalAlignment = Alignment.Top) {
     Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp).padding(top = 2.dp))
     Spacer(Modifier.width(6.dp))
     Text(
       "Your key stays on your devices: it's shared only with your paired phone or PC, encrypted, and never " +
-        "backed up to the cloud or built into the app. It's sent only to ${provider.label}.",
+        "backed up to the cloud or built into the app. Each key is sent only to its own provider.",
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -444,17 +473,13 @@ private fun SectionTitle(icon: androidx.compose.ui.graphics.vector.ImageVector, 
  * is out of its free limit.
  */
 @Composable
-private fun KeyJobs(viewModel: StudyPilotViewModel, withKeys: Set<com.example.data.ai.llm.CloudProvider>) {
+private fun KeyJobs(viewModel: StudyPilotViewModel, withKeys: Set<com.example.data.ai.llm.CloudProvider>, advanced: Boolean) {
   if (withKeys.isEmpty()) return
   val jobsByKey by viewModel.keyJobs.collectAsState()
   val picked by viewModel.jobProviders.collectAsState()
+  val problems by viewModel.keyStatus.collectAsState()
   Spacer(Modifier.height(16.dp))
   Text("Your keys", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-  Text(
-    "Save keys from several providers (pick another provider above) and each job uses the one best at it. " +
-      "When a key reaches its free limit, the next one takes over.",
-    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-  )
   Spacer(Modifier.height(6.dp))
   com.example.data.ai.llm.CloudProvider.entries.filter { it in withKeys }.forEach { p ->
     val jobs = jobsByKey[p].orEmpty()
@@ -467,10 +492,12 @@ private fun KeyJobs(viewModel: StudyPilotViewModel, withKeys: Set<com.example.da
           if (jobs.isEmpty()) "Backup when another key is busy" else jobs.joinToString(", ") { it.label },
           style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        problems[p]?.let { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
       }
+      androidx.compose.material3.TextButton(onClick = { viewModel.removeApiKey(p) }) { Text("Remove") }
     }
   }
-  if (withKeys.size > 1) {
+  if (advanced && withKeys.size > 1) {
     Spacer(Modifier.height(8.dp))
     com.example.data.ai.AiJob.entries.forEach { job ->
       val options = listOf("" to "Auto") + com.example.data.ai.llm.CloudProvider.entries.filter { it in withKeys }.map { it.name to it.label }
