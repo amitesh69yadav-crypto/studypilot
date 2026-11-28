@@ -62,9 +62,10 @@ class StudyAi(
   // --- Several API keys, each used for what it does best ---
 
   /** A saved API key (besides the one picked in Settings, which is [cloud]). */
-  data class CloudKey(val provider: CloudProvider, val apiKey: String, val model: String = "", val baseUrl: String = "")
+  data class CloudKey(val provider: CloudProvider, val apiKey: String, val model: String = "", val baseUrl: String = "", val order: Int = 0)
 
-  private val otherKeys = java.util.concurrent.ConcurrentHashMap<CloudProvider, CloudClient>()
+  /** The other saved keys' clients, by key: several keys of one provider each count on their own. */
+  private val otherKeys = java.util.concurrent.ConcurrentHashMap<String, CloudClient>()
 
   /** The student's other saved keys; a client is kept per provider, so its rate-limit pause holds. */
   /** A key reached a limit or was rejected (see [CloudClient.KeyEvent]); the app warns the student. */
@@ -77,19 +78,24 @@ class StudyAi(
   }
 
   fun setOtherKeys(keys: List<CloudKey>) {
-    val wanted = keys.filter { it.apiKey.isNotBlank() && it.provider != cloud.provider }.associateBy { it.provider }
+    val wanted = keys.filter { it.apiKey.isNotBlank() && it.apiKey != cloud.apiKey }.associateBy { it.apiKey }
     otherKeys.keys.retainAll(wanted.keys)
     wanted.values.forEach { k ->
-      val client = otherKeys.getOrPut(k.provider) { CloudClient().also { it.provider = k.provider; it.onEvent = forwardEvent } }
+      val client = otherKeys.getOrPut(k.apiKey) { CloudClient().also { it.provider = k.provider; it.onEvent = forwardEvent } }
       client.apiKey = k.apiKey
       client.model = k.model
       client.customBaseUrl = k.baseUrl
+      client.order = k.order
     }
   }
 
+  /** The client for one saved key. */
+  fun clientFor(apiKey: String): CloudClient? = if (cloud.apiKey == apiKey) cloud else otherKeys[apiKey]
+
   /** The client for [provider]'s key, if one is saved. */
   fun keyFor(provider: CloudProvider): CloudClient? =
-    if (cloud.provider == provider && cloud.isConfigured) cloud else otherKeys[provider]?.takeIf { it.isConfigured }
+    if (cloud.provider == provider && cloud.isConfigured) cloud
+    else otherKeys.values.filter { it.provider == provider && it.isConfigured }.minByOrNull { it.apiKey }
 
   /** A provider the student picked for a job in Settings; jobs not in here are "Auto". */
   @Volatile var jobProvider: Map<AiJob, CloudProvider> = emptyMap()
@@ -102,7 +108,8 @@ class StudyAi(
    * then Claude). A provider picked for the job comes before all of them.
    */
   fun cloudsFor(job: AiJob): List<CloudClient> {
-    val all = (listOf(cloud) + otherKeys.values).filter { it.isConfigured }.distinctBy { it.provider }
+    // A provider's keys stay together, in the order they were added; one at its limit hands over to the next.
+    val all = (listOf(cloud) + otherKeys.values.sortedBy { it.order }).filter { it.isConfigured }.distinctBy { it.apiKey }
     val auto = when (job) {
       AiJob.CHAT -> all.sortedWith(compareBy({ it !== cloud }, { it.provider.speedRank }))
       AiJob.QUIZ -> all.sortedBy { it.provider.speedRank }
@@ -141,7 +148,8 @@ class StudyAi(
     val main = if (job == AiJob.QUIZ) keys.mapNotNull { it.backendOrNull(allowSmall = false) } else emptyList()
     // The same model twice only as the last resort that may switch to the key's small model.
     return (main + keys.mapNotNull { it.backendOrNull() } + backends(AiTask.ANSWER))
-      .distinctBy { it.label to ((it as? CloudClient.Backend)?.allowSmall ?: true) }
+      // Two keys of one provider run the same model: tell them apart by key, not by name.
+      .distinctBy { b -> (b as? CloudClient.Backend)?.let { it.client to it.allowSmall } ?: b.label }
   }
 
   /** Quizzes and document reading use the API key's model first; off uses the AI setting's order. */

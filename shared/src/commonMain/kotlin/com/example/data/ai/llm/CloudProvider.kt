@@ -74,7 +74,7 @@ enum class CloudProvider(
       val k = key.trim()
       return when {
         k.startsWith("gsk_") -> GROQ
-        k.startsWith("AIza") -> GEMINI
+        k.startsWith("AIza") || k.startsWith("AQ.") -> GEMINI
         k.startsWith("sk-ant-") -> ANTHROPIC
         k.startsWith("sk-or-") -> OPENROUTER
         Regex("^sk-[0-9a-f]{32}$").matches(k) -> DEEPSEEK

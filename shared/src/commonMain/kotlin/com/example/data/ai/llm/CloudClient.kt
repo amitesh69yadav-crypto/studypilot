@@ -56,6 +56,9 @@ class CloudClient(
       field = value
     }
 
+  /** Where this key comes among its provider's keys (the order they were added). */
+  @Volatile var order: Int = 0
+
   /** Something the student should know about this key: a limit reached, or the key rejected. */
   enum class KeyEvent { DAILY_LIMIT, PAUSED, REJECTED }
 

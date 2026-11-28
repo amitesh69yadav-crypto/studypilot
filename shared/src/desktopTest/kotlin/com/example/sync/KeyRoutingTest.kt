@@ -251,6 +251,35 @@ class KeyRoutingTest {
   }
 
   @Test
+  fun aSecondKeyOfTheSameProviderTakesOverAtTheLimit() = runBlocking<Unit> {
+    val used = java.util.Collections.synchronizedList(mutableListOf<String>())
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+      createContext("/v1/chat/completions") { ex ->
+        ex.requestBody.readBytes()
+        val key = ex.requestHeaders.getFirst("Authorization").removePrefix("Bearer ")
+        used += key
+        val (code, text) = if (key == "first") 429 to """{"error":{"message":"Rate limit reached on tokens per day (TPD)"}}"""
+          else 200 to JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", "from $key")))).toString()
+        val bytes = text.toByteArray(); ex.sendResponseHeaders(code, bytes.size.toLong()); ex.responseBody.use { it.write(bytes) }
+      }
+      start()
+    }
+    try {
+      val url = "http://127.0.0.1:${server.address.port}/v1"
+      val ai = StudyAi(null).also {
+        it.source = AiSource.CLOUD
+        it.cloud.provider = CloudProvider.CUSTOM; it.cloud.customBaseUrl = url; it.cloud.model = "m"; it.cloud.apiKey = "first"
+        it.setOtherKeys(listOf(StudyAi.CloudKey(CloudProvider.CUSTOM, "first", "m", url, 0), StudyAi.CloudKey(CloudProvider.CUSTOM, "second", "m", url, 1)))
+      }
+      assertEquals(2, ai.cloudsFor(com.example.data.ai.AiJob.QUIZ).size, "both keys count")
+      assertEquals("from second", ai.prompt("q", preferCloud = true))
+      assertEquals(listOf("first", "second"), used)
+    } finally {
+      server.stop(0)
+    }
+  }
+
+  @Test
   fun aPastedKeyIsRecognised() {
     // Made-up keys in each provider's format.
     assertEquals(CloudProvider.GROQ, CloudProvider.ofKey("gsk_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMN"))
@@ -260,6 +289,7 @@ class KeyRoutingTest {
     assertEquals(CloudProvider.DEEPSEEK, CloudProvider.ofKey("sk-0123456789abcdef0123456789abcdef"))
     assertEquals(CloudProvider.OPENAI, CloudProvider.ofKey("sk-proj-abcdefGHIJ"))
     assertEquals(CloudProvider.MISTRAL, CloudProvider.ofKey("AbCdEfGhIjKlMnOpQrStUvWxYz012345"))
+    assertEquals(CloudProvider.GEMINI, CloudProvider.ofKey("AQ.Abcdefghijklmnopqrstuvwxyz0123456789"))
     assertEquals(null, CloudProvider.ofKey("hello"))
   }
 

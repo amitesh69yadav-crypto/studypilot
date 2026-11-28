@@ -171,6 +171,15 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
   private val _keyJobs = MutableStateFlow<Map<CloudProvider, List<com.example.data.ai.AiJob>>>(emptyMap())
   val keyJobs: StateFlow<Map<CloudProvider, List<com.example.data.ai.AiJob>>> = _keyJobs.asStateFlow()
 
+  /** All of [provider]'s saved keys, the first one first. */
+  private fun keysOf(provider: CloudProvider): List<String> =
+    (listOf(keyPrefs.getString("key_${provider.name}", "") ?: "") +
+      (keyPrefs.getString("more_${provider.name}", "") ?: "").split("\n")).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+
+  /** Every saved key, as (provider, key), for the list in Settings. */
+  private val _savedKeys = MutableStateFlow<List<Pair<CloudProvider, String>>>(emptyList())
+  val savedKeys: StateFlow<List<Pair<CloudProvider, String>>> = _savedKeys.asStateFlow()
+
   /** Each saved key's latest problem ("Free daily limit reached…"), shown under it in Settings. */
   private val _keyStatus = MutableStateFlow<Map<CloudProvider, String>>(emptyMap())
   val keyStatus: StateFlow<Map<CloudProvider, String>> = _keyStatus.asStateFlow()
@@ -225,26 +234,33 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
       snackbar("Couldn't tell which provider this key is for. Pick it under Advanced and paste the key there.")
       return
     }
+    val existing = keysOf(provider)
+    if (k in existing) {
+      snackbar("That key is already saved.")
+      return
+    }
     keyPrefs.edit {
-      putString("key_${provider.name}", k)
+      if (existing.isEmpty()) putString("key_${provider.name}", k)
+      else putString("more_${provider.name}", (existing.drop(1) + k).joinToString("\n"))
       putLong(KEYS_UPDATED_AT, System.currentTimeMillis())
       // The first key becomes the one tutor chat starts with.
       if (_providersWithKeys.value.isEmpty()) putString("provider", provider.name)
     }
     _providersWithKeys.value = _providersWithKeys.value + provider
     _keyStatus.value = _keyStatus.value - provider
-    if (provider == _cloudProvider.value || _providersWithKeys.value.size == 1) {
+    if (existing.isEmpty() && (provider == _cloudProvider.value || _providersWithKeys.value.size == 1)) {
       _cloudProvider.value = provider
       _cloudKey.value = k
       _cloudModel.value = keyPrefs.getString("model_${provider.name}", "") ?: ""
     }
     applyCloudConfig()
     viewModelScope.launch {
-      val client = repository.ai.keyFor(provider)
+      val client = repository.ai.clientFor(k)
       val status = client?.status()
       snackbar(
         when {
           status == null -> "${provider.label} key saved."
+          status.ok && existing.isNotEmpty() -> "${provider.label} key ${existing.size + 1} works. It takes over when the others reach their limits."
           status.ok -> "${provider.label} key works. The app uses it for " + (repository.ai.jobsByKey()[provider]?.joinToString(", ") { it.label.lowercase() } ?: "backup when another key is busy") + "."
           else -> "${provider.label} key saved, but it doesn't work yet: ${status.error}"
         }
@@ -254,9 +270,19 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
     }
   }
 
-  /** Removes [provider]'s key from this device (and the paired one). */
-  fun removeApiKey(provider: CloudProvider) {
-    keyPrefs.edit { putString("key_${provider.name}", ""); putLong(KEYS_UPDATED_AT, System.currentTimeMillis()) }
+  /** Removes one saved key of [provider] from this device (and the paired one). */
+  fun removeApiKey(provider: CloudProvider, key: String) {
+    val left = keysOf(provider) - key
+    keyPrefs.edit {
+      putString("key_${provider.name}", left.firstOrNull() ?: "")
+      putString("more_${provider.name}", left.drop(1).joinToString("\n"))
+      putLong(KEYS_UPDATED_AT, System.currentTimeMillis())
+    }
+    if (left.isNotEmpty()) {
+      if (provider == _cloudProvider.value) _cloudKey.value = left.first()
+      applyCloudConfig()
+      return
+    }
     _providersWithKeys.value = _providersWithKeys.value - provider
     _keyStatus.value = _keyStatus.value - provider
     if (provider == _cloudProvider.value) {
@@ -928,10 +954,12 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
     repository.ai.cloud.apiKey = _cloudKey.value
     repository.ai.cloud.model = _cloudModel.value
     // Every other saved key too: each job uses the key best at it (see StudyAi.cloudsFor).
-    repository.ai.setOtherKeys(CloudProvider.entries.filter { it != _cloudProvider.value }.mapNotNull { p ->
-      val key = keyPrefs.getString("key_${p.name}", null)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-      StudyAi.CloudKey(p, key, keyPrefs.getString("model_${p.name}", "") ?: "", if (p == CloudProvider.CUSTOM) keyPrefs.getString("custom_base_url", "") ?: "" else "")
+    repository.ai.setOtherKeys(CloudProvider.entries.flatMap { p ->
+      keysOf(p).mapIndexed { i, key ->
+        StudyAi.CloudKey(p, key, keyPrefs.getString("model_${p.name}", "") ?: "", if (p == CloudProvider.CUSTOM) keyPrefs.getString("custom_base_url", "") ?: "" else "", i)
+      }
     })
+    _savedKeys.value = CloudProvider.entries.flatMap { p -> keysOf(p).map { p to it } }
     repository.ai.jobProvider = _jobProviders.value
     _keyJobs.value = repository.ai.jobsByKey()
   }
@@ -950,10 +978,11 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
 
   /** This device's cloud keys for the paired device, or null when none were ever set here. */
   private fun exportCloudKeys(): JSONObject? {
-    val keys = JSONObject(); val models = JSONObject()
+    val keys = JSONObject(); val models = JSONObject(); val more = JSONObject()
     CloudProvider.entries.forEach { p ->
       keyPrefs.getString("key_${p.name}", null)?.takeIf { it.isNotBlank() }?.let { keys.put(p.name, it) }
       keyPrefs.getString("model_${p.name}", null)?.takeIf { it.isNotBlank() }?.let { models.put(p.name, it) }
+      keyPrefs.getString("more_${p.name}", null)?.takeIf { it.isNotBlank() }?.let { more.put(p.name, it) }
     }
     // Keys saved before sharing existed have no time; they count as the oldest change.
     val updatedAt = keyPrefs.getLong(KEYS_UPDATED_AT, if (keys.length() > 0) 1L else 0L)
@@ -963,6 +992,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
       .put("provider", _cloudProvider.value.name)
       .put("keys", keys)
       .put("models", models)
+      .put("more", more)
       .put("customBaseUrl", keyPrefs.getString("custom_base_url", "") ?: "")
   }
 
@@ -978,6 +1008,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
       CloudProvider.entries.forEach { p ->
         putString("key_${p.name}", keys.optString(p.name, ""))
         putString("model_${p.name}", models.optString(p.name, ""))
+        putString("more_${p.name}", incoming.optJSONObject("more")?.optString(p.name, "") ?: "")
       }
       putString("provider", provider.name)
       putString("custom_base_url", incoming.optString("customBaseUrl", ""))

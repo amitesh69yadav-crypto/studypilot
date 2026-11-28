@@ -165,9 +165,9 @@ private fun CloudSection(viewModel: StudyPilotViewModel) {
 
   LaunchedEffect(Unit) { if (key.isNotBlank()) viewModel.checkCloud() }
 
-  SectionTitle(Icons.Default.Key, "API keys", "Use a cloud chatbot for faster, more accurate answers and quizzes.")
+  SectionTitle(Icons.Default.Key, "API keys", "Faster, more accurate answers, quizzes and document reading.")
   Text(
-    "Paste an API key and you're done: the app recognises the provider, picks the models, and decides which key does what. Add keys from several providers to keep going when one reaches its free limit. Groq is free and needs no card; a Gemini key also reads PDFs.",
+    "Paste an API key and you're done: the app recognises the provider, picks the models, and decides which key does what. Add more keys (from any provider, or several from the same one) to keep going when one reaches its free limit.",
     style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant
   )
@@ -183,7 +183,7 @@ private fun CloudSection(viewModel: StudyPilotViewModel) {
     supportingText = {
       Text(
         when {
-          newKey.isBlank() -> "Groq: console.groq.com/keys · Gemini: aistudio.google.com/apikey"
+          newKey.isBlank() -> "Any supported provider; several keys of one provider are fine"
           detected != null -> "${detected.label} key"
           else -> "Unknown key: pick its provider under Advanced"
         }
@@ -193,8 +193,24 @@ private fun CloudSection(viewModel: StudyPilotViewModel) {
   )
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
     Button(onClick = { viewModel.addApiKey(newKey); newKey = "" }, enabled = newKey.isNotBlank() && detected != null) { Text("Add key") }
-    androidx.compose.material3.TextButton(onClick = { actions.openUrl(com.example.data.ai.llm.CloudProvider.GROQ.keyUrl) }) { Text("Get a free Groq key") }
-    androidx.compose.material3.TextButton(onClick = { actions.openUrl(com.example.data.ai.llm.CloudProvider.GEMINI.keyUrl) }) { Text("Get a Gemini key") }
+    // Where to get a key: every provider, with its cost note.
+    var getOpen by remember { mutableStateOf(false) }
+    Box {
+      androidx.compose.material3.TextButton(onClick = { getOpen = true }) { Text("Get a key") }
+      androidx.compose.material3.DropdownMenu(expanded = getOpen, onDismissRequest = { getOpen = false }) {
+        com.example.data.ai.llm.CloudProvider.entries.filter { it.keyUrl.isNotBlank() }.forEach { option ->
+          androidx.compose.material3.DropdownMenuItem(
+            text = {
+              Column {
+                Text(option.label, fontWeight = FontWeight.SemiBold)
+                Text(option.costNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              }
+            },
+            onClick = { getOpen = false; actions.openUrl(option.keyUrl) }
+          )
+        }
+      }
+    }
   }
   var advanced by remember { mutableStateOf(false) }
   KeyJobs(viewModel, withKeys, advanced)
@@ -467,10 +483,9 @@ private fun SectionTitle(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 }
 
 /**
- * The saved keys and the jobs each one does. The app picks on its own (Auto): Groq for quizzes as
- * it's fastest, Gemini or Claude for reading documents as they read PDFs themselves, the key picked
- * above for tutor chat. Each job can be given to a key instead, and another key takes over when one
- * is out of its free limit.
+ * The saved keys, one row each, and the jobs each does. The app picks on its own (Auto): the
+ * fastest key for quizzes, one that reads PDFs itself for documents. Several keys of one provider
+ * take turns: when one reaches its free limit the next takes over.
  */
 @Composable
 private fun KeyJobs(viewModel: StudyPilotViewModel, withKeys: Set<com.example.data.ai.llm.CloudProvider>, advanced: Boolean) {
@@ -481,20 +496,31 @@ private fun KeyJobs(viewModel: StudyPilotViewModel, withKeys: Set<com.example.da
   Spacer(Modifier.height(16.dp))
   Text("Your keys", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
   Spacer(Modifier.height(6.dp))
-  com.example.data.ai.llm.CloudProvider.entries.filter { it in withKeys }.forEach { p ->
-    val jobs = jobsByKey[p].orEmpty()
+  val saved by viewModel.savedKeys.collectAsState()
+  saved.forEach { (p, key) ->
+    val sameProvider = saved.filter { it.first == p }
+    val index = sameProvider.indexOfFirst { it.second == key }
+    // A provider's first key does its jobs; the others stand in when it reaches its limit.
+    val jobs = if (index == 0) jobsByKey[p].orEmpty() else emptyList()
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
       Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
       Spacer(Modifier.width(8.dp))
       Column(Modifier.weight(1f)) {
-        Text(p.label + if (p.readsPdf) " · reads PDFs" else "", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         Text(
-          if (jobs.isEmpty()) "Backup when another key is busy" else jobs.joinToString(", ") { it.label },
+          p.label + (if (sameProvider.size > 1) " · key ${index + 1}" else "") + " · …${key.takeLast(4)}" + if (p.readsPdf) " · reads PDFs" else "",
+          style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold
+        )
+        Text(
+          when {
+            jobs.isNotEmpty() -> jobs.joinToString(", ") { it.label }
+            index > 0 -> "Takes over when key $index reaches its limit"
+            else -> "Backup when another key is busy"
+          },
           style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        problems[p]?.let { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        if (index == 0) problems[p]?.let { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
       }
-      androidx.compose.material3.TextButton(onClick = { viewModel.removeApiKey(p) }) { Text("Remove") }
+      androidx.compose.material3.TextButton(onClick = { viewModel.removeApiKey(p, key) }) { Text("Remove") }
     }
   }
   if (advanced && withKeys.size > 1) {
