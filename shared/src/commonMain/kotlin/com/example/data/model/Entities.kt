@@ -31,8 +31,14 @@ data class TimetableSession(
   val isAlarmEnabled: Boolean = true,
   val googleCalendarEventId: String? = null,
   val sessionCategory: String = "ACADEMIC", // ACADEMIC, FOOD, SLEEP, EXERCISE, PERSONAL
-  val isRoutineOnly: Boolean = false
-)
+  val isRoutineOnly: Boolean = false,
+  /** "PERSONAL" or "COLLEGE_ICS" / "COLLEGE_CANVAS" / "COLLEGE_MOODLE" / "COLLEGE_CLASSROOM". */
+  @androidx.room.ColumnInfo(defaultValue = "PERSONAL") val source: String = "PERSONAL",
+  /** "", "LECTURE", "EXAM", "ASSIGNMENT", "HOLIDAY", "EVENT". */
+  @androidx.room.ColumnInfo(defaultValue = "") val eventKind: String = ""
+) {
+  val isCollegeEvent: Boolean get() = source.startsWith("COLLEGE_", ignoreCase = true)
+}
 
 @Entity(tableName = "study_topics")
 data class StudyTopic(
@@ -262,11 +268,16 @@ data class CourseDocument(
   @androidx.room.ColumnInfo(defaultValue = "0") val useForStudy: Boolean = false,
   /**
    * Making a quiz from this file: "" (not asked), "queued", "reading", "topics", "questions",
-   * "ready", or "failed: why". Synced, so the phone shows the PC's progress.
+   * "ready", "skipped_unimportant", or "failed: why". Synced, so the phone shows the PC's progress.
    */
   @androidx.room.ColumnInfo(defaultValue = "") val quizStatus: String = "",
   /** 0-100 while a quiz is being made. */
-  @androidx.room.ColumnInfo(defaultValue = "0") val quizProgress: Int = 0
+  @androidx.room.ColumnInfo(defaultValue = "0") val quizProgress: Int = 0,
+  /** "IMPORTANT" (study material, eligible for scanning) or "UNIMPORTANT" (news/non-study clutter, skipped). */
+  @androidx.room.ColumnInfo(defaultValue = "IMPORTANT") val relevance: String = "IMPORTANT",
+  /** Short note explaining why the classifier placed this file under Important or Unimportant. */
+  @androidx.room.ColumnInfo(defaultValue = "") val filterReason: String = ""
 ) {
   val pages: List<String> get() = text.split('\u000C')
+  val isImportant: Boolean get() = !relevance.equals("UNIMPORTANT", ignoreCase = true)
 }

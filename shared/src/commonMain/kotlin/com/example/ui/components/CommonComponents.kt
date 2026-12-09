@@ -1,6 +1,19 @@
 package com.example.ui.components
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.AlarmAdd
+import androidx.compose.material.icons.filled.AlarmOn
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.unit.Dp
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,17 +60,11 @@ import com.example.ui.theme.PaletteDeepSage
 import com.example.ui.theme.PaletteMediumSage
 import com.example.ui.theme.PalettePaleCeladon
 import com.example.ui.theme.PaletteMintFoam
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.AlarmAdd
-import androidx.compose.material.icons.filled.AlarmOn
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.VolumeUp
 
 @Composable
 fun AcademicHeader(
@@ -827,3 +834,108 @@ fun TimeWheelScrollerDialog(
 
 /** "1 topic", "3 topics": a count with its noun in the right number. */
 fun countOf(n: Int, one: String, many: String = one + "s"): String = "$n ${if (n == 1) one else many}"
+
+/** Formats a subject name with its code only when the code isn't already inside the name. */
+fun formatSubjectLabel(name: String, code: String = ""): String {
+  val cleanName = name.trim()
+  val cleanCode = code.trim()
+  return if (cleanCode.isBlank() || cleanName.contains(cleanCode, ignoreCase = true)) cleanName
+  else "$cleanName ($cleanCode)"
+}
+
+data class DropdownOption<T>(
+  val value: T,
+  val label: String,
+  val dotColor: Color? = null
+)
+
+/** Compact pill dropdown menu that replaces long horizontal filter sliders. */
+@Composable
+fun <T> FilterDropdownMenu(
+  options: List<DropdownOption<T>>,
+  selectedValue: T,
+  onSelect: (T) -> Unit,
+  modifier: Modifier = Modifier,
+  placeholder: String = "All",
+  isActive: Boolean = false,
+  prefix: String? = null,
+  maxLabelWidth: Dp = 280.dp,
+  contentDescription: String = "Filter options"
+) {
+  var expanded by remember { mutableStateOf(false) }
+  val selected = options.firstOrNull { it.value == selectedValue }
+  val primaryColor = MaterialTheme.colorScheme.primary
+  val accentColor = selected?.dotColor ?: primaryColor
+  val highlighted = isActive || selected?.dotColor != null
+  val displayText = buildString {
+    if (!prefix.isNullOrBlank()) append(prefix).append(": ")
+    append(selected?.label ?: placeholder)
+  }
+  Box(modifier = modifier) {
+    Surface(
+      shape = CircleShape,
+      color = if (highlighted) accentColor.copy(alpha = 0.16f)
+      else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+      border = BorderStroke(
+        1.dp,
+        if (highlighted) accentColor.copy(alpha = 0.5f)
+        else MaterialTheme.colorScheme.outlineVariant
+      ),
+      modifier = Modifier.clip(CircleShape).clickable { expanded = true }
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        selected?.dotColor?.let { dot ->
+          Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+        }
+        Text(
+          text = displayText,
+          fontSize = 12.5.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.widthIn(max = maxLabelWidth)
+        )
+        Icon(
+          imageVector = Icons.Default.KeyboardArrowDown,
+          contentDescription = contentDescription,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(16.dp)
+        )
+      }
+    }
+    DropdownMenu(
+      expanded = expanded,
+      onDismissRequest = { expanded = false }
+    ) {
+      options.forEach { option ->
+        val isSelected = option.value == selectedValue
+        DropdownMenuItem(
+          leadingIcon = option.dotColor?.let { dot ->
+            { Box(Modifier.size(9.dp).clip(CircleShape).background(dot)) }
+          },
+          text = {
+            Text(
+              text = option.label,
+              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          },
+          trailingIcon = {
+            if (isSelected) Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+          },
+          onClick = {
+            onSelect(option.value)
+            expanded = false
+          }
+        )
+      }
+    }
+  }
+}

@@ -51,17 +51,36 @@ class DesktopGoogleAuth(private val prefs: KeyValueStore) : GoogleAuth {
       ).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
       Desktop.getDesktop().browse(URI(url))
 
-      // Wait for Google to send the browser back here.
-      val params = server.accept().use { socket ->
-        val requestLine = socket.getInputStream().bufferedReader().readLine().orEmpty()
-        val query = requestLine.substringAfter("?", "").substringBefore(" ")
-        val found = query.split('&').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to URLDecoder.decode(it[1], "UTF-8") } }.toMap()
-        val ok = found["code"] != null && found["state"] == state
-        val page = if (ok) "<h2>Signed in to StudyPilot.</h2><p>You can close this tab and go back to the app.</p>"
-        else "<h2>Sign-in didn't finish.</h2><p>Go back to StudyPilot and try again.</p>"
-        val html = "<!doctype html><html><body style=\"font-family:sans-serif;padding:40px\">$page</body></html>"
-        socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${html.toByteArray().size}\r\nConnection: close\r\n\r\n$html").toByteArray())
-        found
+      // Wait for Google to send the browser back here (ignore speculative preconnects or /favicon.ico).
+      var params: Map<String, String> = emptyMap()
+      val deadline = System.currentTimeMillis() + 5 * 60_000L
+      for (attempt in 0 until 8) {
+        val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(1_000L).toInt()
+        server.soTimeout = remaining
+        val result = server.accept().use { socket ->
+          val requestLine = socket.getInputStream().bufferedReader().readLine().orEmpty()
+          val pathAndQuery = requestLine.substringAfter(" ", "").substringBefore(" ")
+          val query = pathAndQuery.substringAfter("?", "")
+          val found = if (query.isBlank()) emptyMap() else query.split('&')
+            .mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to URLDecoder.decode(it[1], "UTF-8") } }
+            .toMap()
+          val isOAuthRedirect = found.containsKey("code") || found.containsKey("error") || found.containsKey("state")
+          if (!isOAuthRedirect) {
+            socket.getOutputStream().write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".toByteArray())
+            null
+          } else {
+            val ok = found["code"] != null && found["state"] == state
+            val page = if (ok) "<h2>Signed in to StudyPilot.</h2><p>You can close this tab and go back to the app.</p>"
+            else "<h2>Sign-in didn't finish.</h2><p>Go back to StudyPilot and try again.</p>"
+            val html = "<!doctype html><html><body style=\"font-family:sans-serif;padding:40px\">$page</body></html>"
+            socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${html.toByteArray().size}\r\nConnection: close\r\n\r\n$html").toByteArray())
+            found
+          }
+        }
+        if (result != null) {
+          params = result
+          break
+        }
       }
       if (params["state"] != state) throw LmsException("Sign-in was interrupted. Try again.")
       val code = params["code"] ?: throw LmsException(if (params["error"] == "access_denied") "You didn't allow access." else "Google didn't sign you in (${params["error"] ?: "no code"}).")

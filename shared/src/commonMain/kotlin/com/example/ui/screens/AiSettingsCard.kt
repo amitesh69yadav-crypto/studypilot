@@ -425,7 +425,7 @@ private fun PcSection(viewModel: StudyPilotViewModel) {
   }
   Text(
     if (onDesktop) {
-      "Install Ollama and run \"ollama pull qwen3:8b\". The address below is this computer."
+      "Install Ollama and run \"ollama pull qwen3:8b\" (plus \"ollama pull qwen3-vl:2b\" for offline handwriting & diagram reading)."
     } else {
       "Install Ollama on the PC, run \"ollama pull qwen3:8b\", and start it with OLLAMA_HOST=0.0.0.0 so the phone can reach it."
     },

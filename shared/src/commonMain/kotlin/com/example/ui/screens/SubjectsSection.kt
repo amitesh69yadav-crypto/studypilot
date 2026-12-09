@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import com.example.ui.theme.Button
 import com.example.ui.theme.Card
@@ -69,12 +72,21 @@ data class SubjectGroup(
   }
 }
 
-/** Every subject (even empty ones), then "General" if any topic has no subject. */
+/** Every subject (even empty ones), then "General" if any topic has no matching subject. */
 fun groupTopicsBySubject(subjects: List<Subject>, topics: List<StudyTopic>): List<SubjectGroup> {
-  val byId = topics.groupBy { it.subjectId }
   val known = subjects.mapTo(HashSet()) { it.id }
-  val groups = subjects.map { SubjectGroup(it.id, it.name, it.code, it.colorHex, byId[it.id].orEmpty()) }
-  val unassigned = topics.filter { it.subjectId !in known }
+  val idByName = subjects.associate { it.name.trim().lowercase() to it.id }
+  val assigned = HashMap<Long, MutableList<StudyTopic>>()
+  val unassigned = mutableListOf<StudyTopic>()
+  for (t in topics) {
+    val resolvedId = when {
+      t.subjectId in known -> t.subjectId
+      else -> idByName[t.subjectName.trim().lowercase()]
+    }
+    if (resolvedId != null) assigned.getOrPut(resolvedId) { mutableListOf() } += t
+    else unassigned += t
+  }
+  val groups = subjects.map { SubjectGroup(it.id, it.name, it.code, it.colorHex, assigned[it.id].orEmpty()) }
   return if (unassigned.isEmpty()) groups else groups + SubjectGroup.general(unassigned)
 }
 
@@ -85,6 +97,7 @@ fun SubjectsGrid(
   quizBusy: Boolean,
   onOpen: (SubjectGroup) -> Unit,
   onQuiz: (SubjectGroup) -> Unit,
+  onDeleteSubject: ((SubjectGroup) -> Unit)? = null,
   onAddSubject: () -> Unit
 ) {
   if (groups.isEmpty() && !quizBusy) {
@@ -134,7 +147,15 @@ fun SubjectsGrid(
       }
     }
     items(groups, key = { it.id }) { group ->
-      SubjectCard(group, quizBusy, onClick = { onOpen(group) }, onQuiz = { onQuiz(group) })
+      SubjectCard(
+        group = group,
+        quizBusy = quizBusy,
+        onClick = { onOpen(group) },
+        onQuiz = { onQuiz(group) },
+        onDelete = if (group.id != SubjectGroup.GENERAL_ID && onDeleteSubject != null) {
+          { onDeleteSubject(group) }
+        } else null
+      )
     }
     item(span = { GridItemSpan(maxLineSpan) }) {
       Row {
@@ -149,9 +170,17 @@ fun SubjectsGrid(
 }
 
 @Composable
-private fun SubjectCard(group: SubjectGroup, quizBusy: Boolean, onClick: () -> Unit, onQuiz: () -> Unit) {
+private fun SubjectCard(
+  group: SubjectGroup,
+  quizBusy: Boolean,
+  onClick: () -> Unit,
+  onQuiz: () -> Unit,
+  onDelete: (() -> Unit)? = null
+) {
   val quizHover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
   val quizHovered by quizHover.collectIsHoveredAsState()
+  val deleteHover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+  val deleteHovered by deleteHover.collectIsHoveredAsState()
   val cardSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
   Card(
     modifier = Modifier.fillMaxWidth(),
@@ -164,7 +193,7 @@ private fun SubjectCard(group: SubjectGroup, quizBusy: Boolean, onClick: () -> U
         .fillMaxWidth()
         .clickable(
           interactionSource = cardSource,
-          indication = if (quizHovered) null else com.example.ui.theme.LocalGlass.current?.let { com.example.ui.theme.GlassIndication(it.dark, behindChildren = true) } ?: androidx.compose.foundation.LocalIndication.current,
+          indication = if (quizHovered || deleteHovered) null else com.example.ui.theme.LocalGlass.current?.let { com.example.ui.theme.GlassIndication(it.dark, behindChildren = true) } ?: androidx.compose.foundation.LocalIndication.current,
           onClick = onClick
         )
         .padding(16.dp)
@@ -187,24 +216,53 @@ private fun SubjectCard(group: SubjectGroup, quizBusy: Boolean, onClick: () -> U
       Spacer(Modifier.height(12.dp))
       MasteryBar(group)
       Spacer(Modifier.height(12.dp))
-      OutlinedButton(
-        onClick = onQuiz,
-        enabled = group.topics.isNotEmpty() && !quizBusy,
-        interactionSource = quizHover,
-        shape = RoundedCornerShape(10.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
       ) {
-        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Make quiz")
+        OutlinedButton(
+          onClick = onQuiz,
+          enabled = group.topics.isNotEmpty() && !quizBusy,
+          interactionSource = quizHover,
+          shape = RoundedCornerShape(10.dp),
+          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+        ) {
+          Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(6.dp))
+          Text("Make quiz")
+        }
+        if (onDelete != null) {
+          IconButton(
+            onClick = onDelete,
+            interactionSource = deleteHover,
+            modifier = Modifier.size(40.dp)
+          ) {
+            Icon(
+              Icons.Default.Delete,
+              contentDescription = "Delete subject ${group.name}",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(18.dp)
+            )
+          }
+        }
       }
     }
   }
 }
 
-/** Top of an opened subject: back, name, progress, and its quiz. */
+/** Top of an opened subject: back, name, progress, and its actions. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SubjectHeader(group: SubjectGroup, quizBusy: Boolean, onBack: () -> Unit, onQuiz: () -> Unit, onAddTopic: () -> Unit) {
+fun SubjectHeader(
+  group: SubjectGroup,
+  quizBusy: Boolean,
+  onBack: () -> Unit,
+  onQuiz: () -> Unit,
+  onAddTopic: () -> Unit,
+  onDelete: (() -> Unit)? = null,
+  uploadButton: (@Composable () -> Unit)? = null
+) {
   Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "All subjects") }
@@ -214,6 +272,11 @@ fun SubjectHeader(group: SubjectGroup, quizBusy: Boolean, onBack: () -> Unit, on
         Text(group.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("${group.code} · ${topicCount(group.topics.size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
+      if (onDelete != null) {
+        IconButton(onClick = onDelete) {
+          Icon(Icons.Default.Delete, contentDescription = "Delete subject ${group.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+      }
     }
     Column(Modifier.padding(start = 12.dp)) {
       if (group.topics.isNotEmpty()) {
@@ -221,17 +284,22 @@ fun SubjectHeader(group: SubjectGroup, quizBusy: Boolean, onBack: () -> Unit, on
         MasteryBar(group)
       }
       Spacer(Modifier.height(12.dp))
-      Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
         Button(
           onClick = onQuiz,
           enabled = group.topics.isNotEmpty() && !quizBusy,
           shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+          modifier = Modifier.heightIn(min = 48.dp)
         ) {
           Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(8.dp))
           Text(if (quizBusy) "Writing quiz..." else "Quiz this subject", fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
+        uploadButton?.invoke()
         OutlinedButton(onClick = onAddTopic, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp)) {
           Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(6.dp))

@@ -101,6 +101,7 @@ fun WeekGridHeader(sessions: List<TimetableSession>, week: List<String>, glass: 
   Row(Modifier.fillMaxWidth().padding(start = GutterWidth)) {
     week.forEach { date ->
       val planned = remember(sessions, date) { coveredMinutes(blocksOn(sessions, date)) }
+      val holidays = remember(sessions, date) { holidaysOn(sessions, date) }
       val isToday = date == today
       Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp)) {
         Text(
@@ -112,12 +113,23 @@ fun WeekGridHeader(sessions: List<TimetableSession>, week: List<String>, glass: 
           maxLines = 1
         )
         Text(monthDay(date), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = glass.text, maxLines = 1)
-        Text(
-          if (planned == 0) "Nothing planned" else "${formatDuration(planned)} planned",
-          fontSize = 11.sp,
-          color = glass.muted,
-          maxLines = 1
-        )
+        if (holidays.isNotEmpty()) {
+          Text(
+            "Holiday: ${holidays.first().topic}",
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFB45309),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        } else {
+          Text(
+            if (planned == 0) "Nothing planned" else "${formatDuration(planned)} planned",
+            fontSize = 11.sp,
+            color = glass.muted,
+            maxLines = 1
+          )
+        }
       }
     }
   }
@@ -409,11 +421,13 @@ private fun BlockFace(
       }
       if (height >= 40.dp) {
         Spacer(Modifier.height(1.dp))
+        val badge = collegeEventBadge(block.session)?.let { " · $it" }.orEmpty()
         Text(
-          if (block.isMarker) clockLabel(start) else "${clockLabel(start)} – ${clockLabel(end)}",
+          (if (block.isMarker) clockLabel(start) else "${clockLabel(start)} – ${clockLabel(end)}") + badge,
           fontSize = 10.5.sp,
           color = ink.copy(alpha = 0.78f),
-          maxLines = 1
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
       }
     }

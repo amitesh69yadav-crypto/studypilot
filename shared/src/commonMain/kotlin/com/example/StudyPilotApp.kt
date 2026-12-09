@@ -9,9 +9,13 @@ import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.filled.EditNote
 import com.example.ui.theme.AppStyle
 import com.example.ui.theme.LocalAppStyle
+import com.example.ui.FloatingTabWindow
 import com.example.ui.GlassShell
+import com.example.ui.WorkspaceLayout
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -136,7 +140,7 @@ fun StudyPilotApp(viewModel: StudyPilotViewModel) {
     Triple(Screen.Dashboard, "Dashboard", Icons.Outlined.Dashboard),
     Triple(Screen.Timetable, "Timetable", Icons.Outlined.Schedule),
     Triple(Screen.Notes, "Notes", Icons.Outlined.EditNote),
-    Triple(Screen.MyTopics, "Topics", Icons.Outlined.Book),
+    Triple(Screen.MyTopics, "Subjects", Icons.Outlined.Book),
     Triple(Screen.WeekendQuizzes, "Quizzes", Icons.Outlined.AutoAwesome),
     Triple(Screen.Progress, "Progress", Icons.AutoMirrored.Outlined.TrendingUp)
   )
@@ -150,21 +154,20 @@ fun StudyPilotApp(viewModel: StudyPilotViewModel) {
     Screen.Login -> "Sign in"
     Screen.Dashboard -> "StudyPilot"
     Screen.Timetable -> "Timetable"
-    Screen.MyTopics -> "Topics"
+    Screen.MyTopics -> "Subjects"
     Screen.WeekendQuizzes -> "Quizzes"
     Screen.Progress -> "Progress"
     Screen.AiTutor -> "AI Tutor"
     Screen.Tasks -> "Tasks"
     Screen.Settings -> "Settings"
     Screen.ActiveQuiz -> "Quiz"
-    Screen.AiChatImport -> "Chats"
+    Screen.AiChatImport -> "Memory"
     Screen.Notes -> "Notes"
   }
 
   // The alarm banner and the current screen; the same in every layout.
   val screenBody: @Composable () -> Unit = {
     Column(modifier = Modifier.fillMaxSize()) {
-      // Banner shown on every screen while an alarm rings.
       ringingAlarmSession?.let { ringingSession ->
         Surface(
           modifier = Modifier
@@ -227,85 +230,121 @@ fun StudyPilotApp(viewModel: StudyPilotViewModel) {
         }
       }
 
-      Box(
-        modifier = Modifier
-          .weight(1f)
-          .fillMaxWidth()
-      ) {
-        when (currentScreen) {
-          Screen.Login -> {
-            LoginScreen(
-              viewModel = viewModel,
-              onLoginSuccess = { viewModel.navigateTo(Screen.Dashboard) }
-            )
-          }
-          Screen.Dashboard -> {
-            DashboardScreen(
-              viewModel = viewModel,
-              onNavigate = { screen -> viewModel.navigateTo(screen) },
-              onQuickAddTopic = {
-                quickAddTopicTrigger = true
-                viewModel.navigateTo(Screen.MyTopics)
-              },
-              onQuickAddSession = {
-                quickAddSessionTrigger = true
-                viewModel.navigateTo(Screen.Timetable)
-              }
-            )
-          }
-          Screen.Timetable -> {
-            val openAddDialog = quickAddSessionTrigger
-            LaunchedEffect(Unit) { quickAddSessionTrigger = false }
-            if (LocalAppStyle.current == AppStyle.Glass) {
-              com.example.ui.orbit.DesktopTimetable(viewModel = viewModel, showAddDialogOnInit = openAddDialog)
-            } else {
-              TimetableScreen(viewModel = viewModel, showAddDialogOnInit = openAddDialog)
-            }
-          }
-          Screen.MyTopics -> {
-            val openAddDialog = quickAddTopicTrigger
-            LaunchedEffect(Unit) { quickAddTopicTrigger = false }
-            TopicsScreen(viewModel = viewModel, showAddDialogOnInit = openAddDialog)
-          }
-          Screen.WeekendQuizzes -> {
-            QuizScreen(viewModel = viewModel)
-          }
-          Screen.ActiveQuiz -> {
-            ActiveQuizScreen(viewModel = viewModel)
-          }
-          Screen.AiTutor -> {
-            AiTutorScreen(viewModel = viewModel)
-          }
-          Screen.Progress -> {
-            ProgressScreen(viewModel = viewModel)
-          }
-          Screen.Tasks -> {
-            TasksScreen(viewModel = viewModel)
-          }
-          Screen.Settings -> {
-            SettingsScreen(viewModel = viewModel)
-          }
-          Screen.Notes -> {
-            com.example.ui.screens.NotesScreen(viewModel = viewModel)
-          }
-          Screen.AiChatImport -> {
-            AiChatImportScreen(viewModel = viewModel)
-          }
-        }
+      Box(Modifier.weight(1f).fillMaxWidth()) {
+        ScreenContent(
+          target = currentScreen,
+          viewModel = viewModel,
+          quickAddTopicTrigger = quickAddTopicTrigger,
+          onClearQuickAddTopic = { quickAddTopicTrigger = false },
+          quickAddSessionTrigger = quickAddSessionTrigger,
+          onClearQuickAddSession = { quickAddSessionTrigger = false }
+        )
       }
     }
   }
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val isWideScreen = maxWidth >= 600.dp
+    var layout by remember { mutableStateOf(WorkspaceLayout.SINGLE) }
+    var extraPanes by remember { mutableStateOf(listOf(Screen.AiTutor, Screen.Notes, Screen.WeekendQuizzes)) }
+    var floatingWindows by remember { mutableStateOf<List<FloatingTabWindow>>(emptyList()) }
+    var nextFloatId by remember { mutableStateOf(1) }
 
-    // Desktop: the glass layout with a sidebar and a page header.
+    val paneScreens = listOf(currentScreen) + extraPanes
+    val openFloating: (Screen) -> Unit = { screen ->
+      val idx = floatingWindows.size
+      floatingWindows = floatingWindows + FloatingTabWindow(
+        id = nextFloatId++,
+        screen = screen,
+        xPx = 110f + (idx % 5) * 42f,
+        yPx = 70f + (idx % 5) * 34f
+      )
+    }
+
+    val renderTab: @Composable (Screen) -> Unit = { sec ->
+      ScreenContent(
+        target = sec,
+        viewModel = viewModel,
+        quickAddTopicTrigger = quickAddTopicTrigger,
+        onClearQuickAddTopic = { quickAddTopicTrigger = false },
+        quickAddSessionTrigger = quickAddSessionTrigger,
+        onClearQuickAddSession = { quickAddSessionTrigger = false }
+      )
+    }
+
+    // Desktop: the glass layout with sliding sidebar, Windows-style snap layouts, and movable floating tab windows.
     if (LocalAppStyle.current == AppStyle.Glass && isWideScreen && currentScreen != Screen.Login && currentScreen != Screen.ActiveQuiz) {
       GlassShell(
         viewModel = viewModel,
         currentScreen = currentScreen,
         pendingTaskCount = pendingTaskCount,
         snackbarHostState = snackbarHostState,
+        layout = layout,
+        paneScreens = paneScreens,
+        floatingWindows = floatingWindows,
+        onSelectLayout = { picked -> layout = picked },
+        onChangePaneScreen = { idx, screen ->
+          if (idx == 0) {
+            viewModel.navigateTo(screen)
+          } else {
+            extraPanes = extraPanes.toMutableList().also { list ->
+              if (idx - 1 in list.indices) list[idx - 1] = screen
+            }
+          }
+        },
+        onSwapPanes = { a, b ->
+          val full = paneScreens.toMutableList()
+          if (a in full.indices && b in full.indices) {
+            val tmp = full[a]; full[a] = full[b]; full[b] = tmp
+            if (full[0] != currentScreen) viewModel.navigateTo(full[0])
+            extraPanes = full.drop(1)
+          }
+        },
+        onPopOutPane = { idx ->
+          val screen = paneScreens.getOrNull(idx) ?: currentScreen
+          openFloating(screen)
+          val remaining = paneScreens.filterIndexed { i, _ -> i != idx }
+          if (remaining.isNotEmpty()) {
+            if (remaining[0] != currentScreen) viewModel.navigateTo(remaining[0])
+            extraPanes = (remaining.drop(1) + extraPanes).distinct().take(3).ifEmpty { listOf(Screen.AiTutor, Screen.Notes, Screen.WeekendQuizzes) }
+          }
+          layout = when (layout.paneCount) {
+            4 -> WorkspaceLayout.ONE_PLUS_TWO
+            3 -> WorkspaceLayout.SPLIT_EVEN
+            else -> WorkspaceLayout.SINGLE
+          }
+        },
+        onClosePane = { idx ->
+          val remaining = paneScreens.filterIndexed { i, _ -> i != idx }
+          if (remaining.isNotEmpty()) {
+            if (remaining[0] != currentScreen) viewModel.navigateTo(remaining[0])
+            val tail = remaining.drop(1)
+            extraPanes = listOf(
+              tail.getOrElse(0) { Screen.AiTutor },
+              tail.getOrElse(1) { Screen.Notes },
+              tail.getOrElse(2) { Screen.WeekendQuizzes }
+            )
+          }
+          layout = when (layout.paneCount) {
+            4 -> WorkspaceLayout.ONE_PLUS_TWO
+            3 -> WorkspaceLayout.SPLIT_EVEN
+            else -> WorkspaceLayout.SINGLE
+          }
+        },
+        onOpenFloating = openFloating,
+        onUpdateFloating = { updated ->
+          floatingWindows = floatingWindows.map { if (it.id == updated.id) updated else it }
+        },
+        onBringFloatingToFront = { id ->
+          val target = floatingWindows.firstOrNull { it.id == id }
+          if (target != null && floatingWindows.lastOrNull()?.id != id) {
+            floatingWindows = floatingWindows.filterNot { it.id == id } + target
+          }
+        },
+        onCloseFloating = { id ->
+          floatingWindows = floatingWindows.filterNot { it.id == id }
+        },
+        renderScreen = renderTab,
         content = screenBody
       )
       return@BoxWithConstraints
@@ -545,17 +584,100 @@ fun StudyPilotApp(viewModel: StudyPilotViewModel) {
   // screen and a ringing alarm.
   com.example.ui.screens.QuizPrepOverlay(viewModel)
 
-  // An API key reached its limit or was rejected: say so until it's closed.
+  // An API key reached its limit or was rejected: warn and let the user choose which key to use instead.
   val keyAlert by viewModel.keyAlert.collectAsState()
-  keyAlert?.let { message ->
+  keyAlert?.let { alert ->
+    var selectedKey by remember(alert.provider, alert.key) {
+      mutableStateOf(alert.alternatives.firstOrNull { it.available } ?: alert.alternatives.firstOrNull())
+    }
     androidx.compose.material3.AlertDialog(
       onDismissRequest = { viewModel.dismissKeyAlert() },
       icon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.WarningAmber, contentDescription = null) },
       title = { Text("API key limit") },
-      text = { Text(message) },
-      confirmButton = { androidx.compose.material3.TextButton(onClick = { viewModel.dismissKeyAlert() }) { Text("OK") } },
+      text = {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          Text(alert.message, style = MaterialTheme.typography.bodyMedium)
+          if (alert.alternatives.isNotEmpty()) {
+            Spacer(modifier = Modifier.padding(top = 12.dp))
+            Text(
+              "Use another API key instead:",
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.padding(top = 6.dp))
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 220.dp)
+                .verticalScroll(rememberScrollState()),
+              verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
+            ) {
+              alert.alternatives.forEach { alt ->
+                val isSelected = selectedKey?.key == alt.key && selectedKey?.provider == alt.provider
+                Surface(
+                  onClick = { selectedKey = alt },
+                  shape = RoundedCornerShape(10.dp),
+                  color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                  border = if (isSelected) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                    else null,
+                  modifier = Modifier.fillMaxWidth()
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    androidx.compose.material3.RadioButton(
+                      selected = isSelected,
+                      onClick = { selectedKey = alt }
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = alt.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                      Text(
+                        text = alt.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (alt.available) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        val chosen = selectedKey
+        if (chosen != null) {
+          androidx.compose.material3.TextButton(
+            onClick = { viewModel.switchToApiKey(chosen.provider, chosen.key, alert.provider) }
+          ) { Text("Use selected key") }
+        } else {
+          androidx.compose.material3.TextButton(
+            onClick = { viewModel.dismissKeyAlert(); viewModel.navigateTo(Screen.Settings) }
+          ) { Text("Open settings") }
+        }
+      },
       dismissButton = {
-        androidx.compose.material3.TextButton(onClick = { viewModel.dismissKeyAlert(); viewModel.navigateTo(Screen.Settings) }) { Text("Open settings") }
+        Row {
+          if (alert.alternatives.isNotEmpty()) {
+            androidx.compose.material3.TextButton(
+              onClick = { viewModel.dismissKeyAlert(); viewModel.navigateTo(Screen.Settings) }
+            ) { Text("Settings") }
+          }
+          androidx.compose.material3.TextButton(onClick = { viewModel.dismissKeyAlert() }) {
+            Text(if (alert.alternatives.isNotEmpty()) "Keep Auto" else "OK")
+          }
+        }
       }
     )
   }
@@ -571,6 +693,55 @@ fun StudyPilotApp(viewModel: StudyPilotViewModel) {
         viewModel.navigateTo(Screen.AiTutor)
       }
     )
+  }
+}
+
+@Composable
+private fun ScreenContent(
+  target: Screen,
+  viewModel: StudyPilotViewModel,
+  quickAddTopicTrigger: Boolean,
+  onClearQuickAddTopic: () -> Unit,
+  quickAddSessionTrigger: Boolean,
+  onClearQuickAddSession: () -> Unit
+) {
+  when (target) {
+    Screen.Login -> {
+      LoginScreen(
+        viewModel = viewModel,
+        onLoginSuccess = { viewModel.navigateTo(Screen.Dashboard) }
+      )
+    }
+    Screen.Dashboard -> {
+      DashboardScreen(
+        viewModel = viewModel,
+        onNavigate = { screen -> viewModel.navigateTo(screen) },
+        onQuickAddTopic = { viewModel.navigateTo(Screen.MyTopics) },
+        onQuickAddSession = { viewModel.navigateTo(Screen.Timetable) }
+      )
+    }
+    Screen.Timetable -> {
+      val openAddDialog = quickAddSessionTrigger
+      LaunchedEffect(Unit) { onClearQuickAddSession() }
+      if (LocalAppStyle.current == AppStyle.Glass) {
+        com.example.ui.orbit.DesktopTimetable(viewModel = viewModel, showAddDialogOnInit = openAddDialog)
+      } else {
+        TimetableScreen(viewModel = viewModel, showAddDialogOnInit = openAddDialog)
+      }
+    }
+    Screen.MyTopics -> {
+      val openAddDialog = quickAddTopicTrigger
+      LaunchedEffect(Unit) { onClearQuickAddTopic() }
+      TopicsScreen(viewModel = viewModel, showAddDialogOnInit = openAddDialog)
+    }
+    Screen.WeekendQuizzes -> QuizScreen(viewModel = viewModel)
+    Screen.ActiveQuiz -> ActiveQuizScreen(viewModel = viewModel)
+    Screen.AiTutor -> AiTutorScreen(viewModel = viewModel)
+    Screen.Progress -> ProgressScreen(viewModel = viewModel)
+    Screen.Tasks -> TasksScreen(viewModel = viewModel)
+    Screen.Settings -> SettingsScreen(viewModel = viewModel)
+    Screen.Notes -> com.example.ui.screens.NotesScreen(viewModel = viewModel)
+    Screen.AiChatImport -> AiChatImportScreen(viewModel = viewModel)
   }
 }
 

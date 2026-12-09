@@ -1,8 +1,14 @@
 package com.example.ui.orbit
 
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.example.ui.theme.pressable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,7 +60,12 @@ import com.example.ui.theme.LocalGlass
 import com.example.ui.theme.glass
 import com.example.ui.viewmodel.StudyPilotViewModel
 
-private enum class TimetableMode(val label: String) { Week("Week"), Day("Day"), Planner("Planner") }
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import com.example.ui.screens.CollegeTimetableView
+import com.example.ui.viewmodel.Screen
+
+private enum class TimetableMode(val label: String) { Week("Week"), Day("Day"), College("College"), Planner("Planner") }
 
 /** The next half hour from now, for a new session's start. */
 private fun nextSlot(): Int = ((nowMinutes() / 30 + 1) * 30).coerceAtMost(DAY_MINUTES - 60)
@@ -71,9 +82,19 @@ fun DesktopTimetable(viewModel: StudyPilotViewModel, showAddDialogOnInit: Boolea
     return
   }
   val (sessions, save) = rememberEditableSessions(viewModel)
+  val tasks by viewModel.tasks.collectAsState()
+  val mergeCollege by viewModel.mergeCollegeTimetable.collectAsState()
+  val openCollegeTab by viewModel.openCollegeTab.collectAsState()
+  val visibleSessions = remember(sessions, mergeCollege) { visibleTimetableSessions(sessions, mergeCollege) }
   val isDesktop = com.example.ui.theme.LocalIsDesktop.current
   // The PC opens on the week grid; a phone on the day, where the orbit fits the screen.
   var mode by rememberSaveable { mutableStateOf(if (isDesktop) TimetableMode.Week else TimetableMode.Day) }
+  LaunchedEffect(openCollegeTab) {
+    if (openCollegeTab) {
+      mode = TimetableMode.College
+      viewModel.consumeOpenCollegeTab()
+    }
+  }
   var selected by rememberSaveable { mutableStateOf(todayDate()) }
   var dialog by remember { mutableStateOf<SessionDialog?>(if (showAddDialogOnInit) SessionDialog.New(todayDate(), nextSlot()) else null) }
   val today = todayDate()
@@ -87,6 +108,10 @@ fun DesktopTimetable(viewModel: StudyPilotViewModel, showAddDialogOnInit: Boolea
       Row(verticalAlignment = Alignment.CenterVertically) {
         SegmentedPills(TimetableMode.entries.map { it.label }, mode.ordinal, glass) { mode = TimetableMode.entries[it] }
         Spacer(Modifier.weight(1f))
+        if (mode != TimetableMode.College) {
+          GlassPill(if (mergeCollege) "Merged" else "My plan", glass) { viewModel.setMergeCollegeTimetable(!mergeCollege) }
+          Spacer(Modifier.width(6.dp))
+        }
         InkPill("Add", glass) { dialog = SessionDialog.New(selected, if (selected == today) nextSlot() else 9 * 60) }
 
       }
@@ -159,6 +184,10 @@ fun DesktopTimetable(viewModel: StudyPilotViewModel, showAddDialogOnInit: Boolea
         Spacer(Modifier.width(8.dp))
         GlassPill(if (mode == TimetableMode.Week) "This week" else "Today", glass) { selected = today }
       }
+      if (!tight && mode != TimetableMode.College) {
+        Spacer(Modifier.width(8.dp))
+        GlassPill(if (mergeCollege) "Merged" else "My plan", glass) { viewModel.setMergeCollegeTimetable(!mergeCollege) }
+      }
       Spacer(Modifier.width(10.dp))
       val add = { dialog = SessionDialog.New(selected, if (selected == today) nextSlot() else 9 * 60) }
       if (tight) {
@@ -174,50 +203,147 @@ fun DesktopTimetable(viewModel: StudyPilotViewModel, showAddDialogOnInit: Boolea
   }
   androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
   val narrow = maxWidth < 700.dp
-  Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+  val compact = maxWidth < 560.dp
+  val hPad = if (compact) 4.dp else 16.dp
+  val vGap = if (compact) 6.dp else 14.dp
+  Column(Modifier.fillMaxSize().padding(horizontal = hPad), verticalArrangement = Arrangement.spacedBy(vGap)) {
     if (narrow) compactToolbar() else if (!com.example.ui.HeaderControls { toolbar() }) toolbar()
 
     when (mode) {
-      TimetableMode.Week -> Column(
-        Modifier
-          .weight(1f)
-          .fillMaxWidth()
-          .padding(bottom = 16.dp)
-          .glass(RoundedCornerShape(26.dp), glass)
-          // On a phone the seven days keep a readable width and the grid scrolls sideways.
-          .then(if (narrow) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
-      ) {
-       Column(if (narrow) Modifier.width(58.dp + 104.dp * 7).fillMaxHeight() else Modifier.fillMaxSize()) {
-        WeekGridHeader(sessions, week, glass)
-        HorizontalDivider(color = glass.insetRim)
-        WeekGrid(
-          sessions = sessions,
-          week = week,
-          glass = glass,
-          onMove = { block, toDate, s, e ->
-            val moved = retimed(block, s, e)
-            save(if (repeats(block.session)) moved else moved.copy(date = toDate))
-          },
-          onOpen = { dialog = SessionDialog.Edit(it.session) },
-          onAdd = { date, minute -> dialog = SessionDialog.New(date, minute) },
-          modifier = Modifier.weight(1f).padding(top = 4.dp)
-        )
-       }
+      TimetableMode.Week -> {
+        val weekHScroll = rememberScrollState()
+        val scrollScope = rememberCoroutineScope()
+        val dayColW = if (compact) 82.dp else 94.dp
+        Column(
+          Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .padding(bottom = if (compact) 4.dp else 12.dp)
+            .glass(RoundedCornerShape(if (compact) 18.dp else 26.dp), glass)
+        ) {
+          Column(
+            Modifier
+              .weight(1f)
+              .fillMaxWidth()
+              .then(if (narrow) Modifier.horizontalScroll(weekHScroll) else Modifier)
+          ) {
+            Column(if (narrow) Modifier.width(58.dp + dayColW * 7).fillMaxHeight() else Modifier.fillMaxSize()) {
+              WeekGridHeader(visibleSessions, week, glass)
+              HorizontalDivider(color = glass.insetRim)
+              WeekGrid(
+                sessions = visibleSessions,
+                week = week,
+                glass = glass,
+                onMove = { block, toDate, s, e ->
+                  val moved = retimed(block, s, e)
+                  val updated = if (repeats(block.session)) {
+                    val days = com.example.data.schedule.ScheduleLogic.parseRecurringDays(block.session.recurringDays)
+                    if (days.size == 1 && toDate != block.session.date) {
+                      val usDay = runCatching {
+                        java.text.SimpleDateFormat("EEE", java.util.Locale.US)
+                          .format(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(toDate)!!)
+                      }.getOrNull()
+                      if (usDay != null) moved.copy(recurringDays = usDay) else moved
+                    } else moved
+                  } else moved.copy(date = toDate)
+                  save(updated)
+                },
+                onOpen = { dialog = SessionDialog.Edit(it.session) },
+                onAdd = { date, minute -> dialog = SessionDialog.New(date, minute) },
+                modifier = Modifier.weight(1f).padding(top = 4.dp)
+              )
+            }
+          }
+          if (narrow && weekHScroll.maxValue > 0) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              Icon(
+                Icons.Default.ChevronLeft,
+                contentDescription = "Scroll earlier days",
+                tint = glass.text,
+                modifier = Modifier.size(20.dp).clip(CircleShape).clickable {
+                  scrollScope.launch { weekHScroll.animateScrollTo((weekHScroll.value - 180).coerceAtLeast(0)) }
+                }
+              )
+              androidx.compose.foundation.layout.BoxWithConstraints(
+                Modifier.weight(1f).height(14.dp),
+                contentAlignment = Alignment.CenterStart
+              ) {
+                val trackW = this.maxWidth
+                val maxScroll = weekHScroll.maxValue.toFloat().coerceAtLeast(1f)
+                val thumbFraction = (trackW.value / (trackW.value + maxScroll)).coerceIn(0.22f, 0.85f)
+                val thumbW = trackW * thumbFraction
+                val travelW = (trackW - thumbW).coerceAtLeast(1.dp)
+                val offsetX = travelW * (weekHScroll.value / maxScroll)
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(glass.text.copy(alpha = 0.12f)))
+                Box(
+                  Modifier
+                    .padding(start = offsetX)
+                    .width(thumbW)
+                    .height(8.dp)
+                    .clip(CircleShape)
+                    .background(glass.text.copy(alpha = 0.45f))
+                    .draggable(
+                      orientation = Orientation.Horizontal,
+                      state = rememberDraggableState { delta ->
+                        val ratio = maxScroll / travelW.value.coerceAtLeast(1f)
+                        scrollScope.launch { weekHScroll.scrollBy(delta * ratio) }
+                      }
+                    )
+                )
+              }
+              Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = "Scroll later days",
+                tint = glass.text,
+                modifier = Modifier.size(20.dp).clip(CircleShape).clickable {
+                  scrollScope.launch { weekHScroll.animateScrollTo((weekHScroll.value + 180).coerceAtMost(weekHScroll.maxValue)) }
+                }
+              )
+            }
+          }
+        }
       }
       TimetableMode.Day -> Column(
         Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
       ) {
-        WeekOrbitStrip(sessions, week, selected, glass, onSelect = { selected = it })
+        val dayHolidays = remember(visibleSessions, selected) { holidaysOn(visibleSessions, selected) }
+        if (dayHolidays.isNotEmpty()) {
+          Text(
+            "Holiday today: ${dayHolidays.joinToString(", ") { it.topic }}",
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = androidx.compose.ui.graphics.Color(0xFFD97706),
+            modifier = Modifier
+              .fillMaxWidth()
+              .glass(RoundedCornerShape(16.dp), glass)
+              .padding(horizontal = 16.dp, vertical = 10.dp)
+          )
+        }
+        WeekOrbitStrip(visibleSessions, week, selected, glass, onSelect = { selected = it })
         if (narrow) {
           OrbitCard(viewModel, selected, Modifier.fillMaxWidth())
-          DayAgenda(viewModel, sessions, selected, glass, Modifier.fillMaxWidth()) { dialog = SessionDialog.Edit(it) }
+          DayAgenda(viewModel, visibleSessions, selected, glass, Modifier.fillMaxWidth()) { dialog = SessionDialog.Edit(it) }
         } else {
           Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             OrbitCard(viewModel, selected, Modifier.weight(1.55f))
-            DayAgenda(viewModel, sessions, selected, glass, Modifier.weight(1f)) { dialog = SessionDialog.Edit(it) }
+            DayAgenda(viewModel, visibleSessions, selected, glass, Modifier.weight(1f)) { dialog = SessionDialog.Edit(it) }
           }
         }
+      }
+      TimetableMode.College -> Box(Modifier.weight(1f).requiredWidth(this@BoxWithConstraints.maxWidth)) {
+        CollegeTimetableView(
+          viewModel = viewModel,
+          sessions = sessions,
+          tasks = tasks,
+          selectedDate = selected,
+          onOpenConnections = { viewModel.navigateTo(Screen.Settings) },
+          onOpenSession = { dialog = SessionDialog.Edit(it) }
+        )
       }
       // The planner pads its own content, so it takes the full width here and lines up with the header.
       TimetableMode.Planner -> Box(Modifier.weight(1f).requiredWidth(this@BoxWithConstraints.maxWidth)) {

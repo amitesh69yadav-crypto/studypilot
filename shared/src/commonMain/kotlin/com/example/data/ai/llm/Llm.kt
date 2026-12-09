@@ -27,7 +27,8 @@ class LlmException(message: String, cause: Throwable? = null) : Exception(messag
 private val THINK_BLOCK = Regex("(?s)<think>.*?(</think>|$)")
 
 /** Reasoning models wrap their scratch work in <think> tags; users only need the answer. */
-fun stripThinking(text: String): String = THINK_BLOCK.replace(text, "").trim()
+fun stripThinking(text: String): String =
+  if ("<think" !in text) text.trim() else THINK_BLOCK.replace(text, "").trim()
 
 /** Pulls the first JSON array or object out of a reply that may include prose or code fences. */
 fun extractJson(text: String): String? {

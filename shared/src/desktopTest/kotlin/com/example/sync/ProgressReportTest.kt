@@ -66,4 +66,18 @@ class ProgressReportTest {
     File("build/report-check").mkdirs()
     File("build/report-check/report.docx").writeBytes(bytes)
   }
+
+  @Test
+  fun workbookWorksUnderCommaDecimalLocale() {
+    val previous = java.util.Locale.getDefault()
+    try {
+      java.util.Locale.setDefault(java.util.Locale.GERMANY)
+      val bytes = progressXlsx(report)
+      val files = entries(bytes)
+      assertTrue("xl/worksheets/sheet1.xml" in files)
+      assertTrue("1.5" in files.getValue("xl/worksheets/sheet6.xml"))
+    } finally {
+      java.util.Locale.setDefault(previous)
+    }
+  }
 }

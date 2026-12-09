@@ -113,7 +113,10 @@ fun QuizScreen(
   ) {
     // 0. Quizzes being made from course files, with their progress.
     // Documents the AI is still reading (or couldn't), with their progress.
-    val preparing = courseFiles.filter { it.source == "upload" && !it.quizStatus.startsWith("ready") }
+    val preparing = courseFiles.filter {
+      it.isImportant && it.useForStudy && it.quizStatus.isNotBlank() &&
+        !it.quizStatus.startsWith("ready") && it.quizStatus != "skipped_unimportant"
+    }
     if (preparing.isNotEmpty()) {
       item(key = "preparing") { PreparingQuizzes(preparing, onThisDevice = true, onRetry = { viewModel.rescanDocument(it) }, onCancel = { viewModel.removeDocument(it) }) }
     }
@@ -298,28 +301,24 @@ fun QuizScreen(
             Spacer(modifier = Modifier.height(8.dp))
             // Question Source Selection
             Text("Questions from", style = MaterialTheme.typography.labelSmall)
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-              val sources = listOf(
-                "ALL" to "All Combined",
-                "IMPORTED_CHAT" to "Imported AI Chats",
-                "TUTOR_CHAT" to "Tutor Chats",
-                "MANUAL" to "Recorded Topics",
-                "UPLOAD" to "Study Materials"
+            Spacer(modifier = Modifier.height(6.dp))
+            val sourceOptions = remember {
+              listOf(
+                com.example.ui.components.DropdownOption("ALL", "All Combined"),
+                com.example.ui.components.DropdownOption("IMPORTED_CHAT", "Imported AI Chats"),
+                com.example.ui.components.DropdownOption("TUTOR_CHAT", "Tutor Chats"),
+                com.example.ui.components.DropdownOption("MANUAL", "Recorded Topics"),
+                com.example.ui.components.DropdownOption("UPLOAD", "Study Materials")
               )
-              sources.forEach { (srcKey, srcLabel) ->
-                FilterChip(
-                  selected = quizConfig.questionSource == srcKey,
-                  onClick = { viewModel.updateQuizConfig(quizConfig.copy(questionSource = srcKey)) },
-                  label = { Text(srcLabel, fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                  shape = RoundedCornerShape(10.dp)
-                )
-              }
             }
+            com.example.ui.components.FilterDropdownMenu(
+              options = sourceOptions,
+              selectedValue = quizConfig.questionSource,
+              onSelect = { viewModel.updateQuizConfig(quizConfig.copy(questionSource = it)) },
+              placeholder = "All Combined",
+              isActive = quizConfig.questionSource != "ALL",
+              contentDescription = "Select question source"
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
             // Prioritize Weak Switch

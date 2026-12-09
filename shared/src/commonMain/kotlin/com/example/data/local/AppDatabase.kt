@@ -32,7 +32,7 @@ import com.example.data.model.ExtractedConcept
     com.example.data.model.StudyNote::class,
     com.example.data.model.CourseDocument::class
   ],
-  version = 13,
+  version = 14,
   exportSchema = false
 )
 @ConstructedBy(AppDatabaseConstructor::class)
@@ -49,9 +49,26 @@ abstract class AppDatabase : RoomDatabase() {
       // Real migrations come first, so an upgrade keeps everyone's data. Only the old versions before
       // them start over. A database from a NEWER version is never emptied: opening it fails instead
       // (an older copy of the app must not wipe a newer one's data).
-      .addMigrations(MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+      .addMigrations(MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
       .fallbackToDestructiveMigrationFrom(true, 1, 2, 3, 4, 5, 6, 7)
       .build()
+  }
+}
+
+/** Version 14 adds college event metadata to timetable_sessions and Important/Unimportant filtering to course_documents. */
+val MIGRATION_13_14 = object : androidx.room.migration.Migration(13, 14) {
+  override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+    val sessionCols = mutableSetOf<String>()
+    connection.prepare("PRAGMA table_info(`timetable_sessions`)").use { st -> while (st.step()) sessionCols += st.getText(1) }
+    if ("source" !in sessionCols) connection.prepare("ALTER TABLE `timetable_sessions` ADD COLUMN `source` TEXT NOT NULL DEFAULT 'PERSONAL'").use { it.step() }
+    if ("eventKind" !in sessionCols) connection.prepare("ALTER TABLE `timetable_sessions` ADD COLUMN `eventKind` TEXT NOT NULL DEFAULT ''").use { it.step() }
+    // Backfill existing ICS-imported sessions as COLLEGE_ICS so they appear in the College Timetable.
+    connection.prepare("UPDATE `timetable_sessions` SET `source` = 'COLLEGE_ICS', `eventKind` = 'LECTURE' WHERE `googleCalendarEventId` LIKE 'ics:%' AND `source` = 'PERSONAL'").use { it.step() }
+
+    val docCols = mutableSetOf<String>()
+    connection.prepare("PRAGMA table_info(`course_documents`)").use { st -> while (st.step()) docCols += st.getText(1) }
+    if ("relevance" !in docCols) connection.prepare("ALTER TABLE `course_documents` ADD COLUMN `relevance` TEXT NOT NULL DEFAULT 'IMPORTANT'").use { it.step() }
+    if ("filterReason" !in docCols) connection.prepare("ALTER TABLE `course_documents` ADD COLUMN `filterReason` TEXT NOT NULL DEFAULT ''").use { it.step() }
   }
 }
 

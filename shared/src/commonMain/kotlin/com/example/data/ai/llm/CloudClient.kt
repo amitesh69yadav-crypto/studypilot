@@ -1,7 +1,11 @@
 package com.example.data.ai.llm
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -24,10 +28,7 @@ import java.util.concurrent.TimeUnit
  * so answers to the student's questions keep getting the cloud.
  */
 class CloudClient(
-  private val http: OkHttpClient = OkHttpClient.Builder()
-    .connectTimeout(5, TimeUnit.SECONDS)
-    .readTimeout(120, TimeUnit.SECONDS)
-    .build()
+  private val http: OkHttpClient = SHARED_HTTP
 ) {
   @Volatile var provider: CloudProvider = CloudProvider.GROQ
     set(value) {
@@ -64,6 +65,8 @@ class CloudClient(
 
   /** Told about [KeyEvent]s (with how long the key waits, for [KeyEvent.PAUSED]). */
   @Volatile var onEvent: ((CloudProvider, KeyEvent, Long) -> Unit)? = null
+  /** Detailed callback passing this [CloudClient] instance so the UI knows which exact key fired. */
+  @Volatile var onClientEvent: ((CloudClient, KeyEvent, Long) -> Unit)? = null
   /** Blank picks [DEFAULT_MODELS] in order, or the first one the key can use. */
   @Volatile var model: String = ""
 
@@ -131,9 +134,14 @@ class CloudClient(
     return flash.sortedWith(compareByDescending<String> { version(it) ?: 0.0 }.thenBy { it.contains("preview") }).firstOrNull()
   }
 
+  private val modelsMutex = Mutex()
+
   /** Providers retire models; learn which ones this key can use before the first request. */
   private suspend fun ensureModels() {
-    if (models == null && isConfigured) runCatching { status() }
+    if (models != null || !isConfigured) return
+    modelsMutex.withLock {
+      if (models == null && isConfigured) runCatching { status() }
+    }
   }
 
   private fun isOverloaded(message: String?): Boolean =
@@ -164,14 +172,22 @@ class CloudClient(
   }
 
   inner class Backend(private val model: String, val allowSmall: Boolean = true) : LlmBackend {
-    override val label = "Cloud · ${model.substringAfterLast('/')}"
+    @Volatile private var activeModel: String = model
+    override val label: String get() = "Cloud · ${activeModel.substringAfterLast('/')}"
     /** The key this model runs on (for its rate-limit pause). */
     val client: CloudClient get() = this@CloudClient
 
     override suspend fun generate(request: LlmRequest, onPartial: ((String) -> Unit)?): String = withContext(Dispatchers.IO) {
-      ensureModels()
-      // The model picked before the list was known may not be offered; use one that is.
-      withWorkingModel(chosenModel().ifBlank { model }, allowSmall) { complete(it, request, onPartial) }
+      // Skip blocking GET /models when a preferred/configured model is already known; withWorkingModel
+      // lazily fetches the model list only if the provider rejects the chosen id.
+      val initial = chosenModel().ifBlank {
+        ensureModels()
+        chosenModel().ifBlank { model }
+      }
+      withWorkingModel(initial, allowSmall) { currentModel ->
+        activeModel = currentModel
+        complete(currentModel, request, onPartial)
+      }
     }
   }
 
@@ -202,9 +218,9 @@ class CloudClient(
         // Quiz work would rather go to another key than to this key's small model.
         if (!allowSmall && isSmallModel(next)) throw e
         if (next == current) {
-          // Only this model: after a timeout, waiting minutes more for it isn't worth it.
-          if (timedOut) throw e
-          kotlinx.coroutines.delay(10_000L * tries)
+          // Only this model: after a timeout or repeated overload, don't stall for minutes.
+          if (timedOut || tries > 2) throw e
+          kotlinx.coroutines.delay(minOf(2_000L * tries, 5_000L))
         }
         current = next
       }
@@ -239,16 +255,25 @@ class CloudClient(
       if (request.system.isNotBlank()) put(JSONObject().put("role", "system").put("content", request.system))
       request.turns.forEach { put(JSONObject().put("role", if (it.fromUser) "user" else "assistant").put("content", it.text)) }
     }
-    val body = JSONObject().apply {
+    fun buildBody(skipThinking: Boolean) = JSONObject().apply {
       put("model", model)
       put("messages", messages)
       put("temperature", request.temperature)
       put("max_tokens", request.maxOutputTokens)
       put("stream", onPartial != null)
+      if (skipThinking) put("reasoning_effort", "none")
       if (request.json) put("response_format", JSONObject().put("type", "json_object"))
     }.toString()
-    return send("$baseUrl/chat/completions", body, onPartial) { event ->
+
+    val wantFastGemini = provider == CloudProvider.GEMINI && !request.json
+    val deltaOf: (String) -> String = { event ->
       JSONObject(event).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")?.optString("content").orEmpty()
+    }
+    return try {
+      send("$baseUrl/chat/completions", buildBody(wantFastGemini), onPartial, deltaOf)
+    } catch (e: LlmException) {
+      if (!wantFastGemini || e.message?.contains("reasoning", ignoreCase = true) != true) throw e
+      send("$baseUrl/chat/completions", buildBody(false), onPartial, deltaOf)
     }
   }
 
@@ -260,40 +285,48 @@ class CloudClient(
   private val geminiBase: String
     get() = (geminiBaseUrlForTests ?: provider.baseUrl.removeSuffix("/openai")).trim().trimEnd('/')
 
-  /** A whole document takes a while to read; allow it. */
-  private val slowHttp: OkHttpClient by lazy { http.newBuilder().readTimeout(5, TimeUnit.MINUTES).writeTimeout(2, TimeUnit.MINUTES).build() }
+  /** A whole document takes a while to read; allow it, sharing the underlying connection pool. */
+  private val slowHttp: OkHttpClient by lazy {
+    if (http === SHARED_HTTP) SHARED_SLOW_HTTP
+    else http.newBuilder().readTimeout(5, TimeUnit.MINUTES).writeTimeout(2, TimeUnit.MINUTES).build()
+  }
 
   /** Whether this key can read a PDF of [bytes] itself (Gemini takes up to 50 MB, Claude about 24 MB). */
   fun canReadPdf(bytes: Int): Boolean = isConfigured && provider.readsPdf &&
     bytes <= if (provider == CloudProvider.GEMINI) 50_000_000 else 24_000_000
 
-  /** A PDF ready to send. Gemini gets a big file uploaded once, so several requests can share it. */
-  class PdfDoc internal constructor(internal val bytes: ByteArray, internal val geminiPart: JSONObject?)
+  /** A PDF or image ready to send. Gemini gets a big file uploaded once, so several requests can share it. */
+  class PdfDoc internal constructor(
+    internal val bytes: ByteArray,
+    internal val geminiPart: JSONObject?,
+    internal val mimeType: String = "application/pdf"
+  )
 
   /** Gets [pdf] ready for [readPdf] (uploads it to Gemini's Files API when it's big). */
-  suspend fun preparePdf(pdf: ByteArray, fileName: String): PdfDoc = withContext(Dispatchers.IO) {
-    if (!canReadPdf(pdf.size)) throw LlmException("${provider.label} can't read this PDF")
-    if (provider != CloudProvider.GEMINI) return@withContext PdfDoc(pdf, null)
+  suspend fun preparePdf(pdf: ByteArray, fileName: String, mimeType: String = "application/pdf"): PdfDoc = withContext(Dispatchers.IO) {
+    if (!canReadPdf(pdf.size)) throw LlmException("${provider.label} can't read this file")
+    if (provider != CloudProvider.GEMINI) return@withContext PdfDoc(pdf, null, mimeType)
     PdfDoc(
       pdf,
       if (pdf.size <= GEMINI_INLINE_BYTES) {
-        JSONObject().put("inline_data", JSONObject().put("mime_type", "application/pdf").put("data", pdf.toByteString().base64()))
+        JSONObject().put("inline_data", JSONObject().put("mime_type", mimeType).put("data", pdf.toByteString().base64()))
       } else {
-        JSONObject().put("file_data", JSONObject().put("mime_type", "application/pdf").put("file_uri", geminiUpload(pdf, fileName)))
-      }
+        JSONObject().put("file_data", JSONObject().put("mime_type", mimeType).put("file_uri", geminiUpload(pdf, fileName, mimeType)))
+      },
+      mimeType
     )
   }
 
   /**
-   * Sends a PDF with [prompt] to Gemini or Claude, which read the pages themselves (layout, tables,
-   * scanned pages, formulas), and returns the reply.
+   * Sends a PDF or fallback image with [prompt] to Gemini or Claude, which read the pages
+   * themselves (layout, tables, scanned pages, formulas), and returns the reply.
    */
   suspend fun readPdf(doc: PdfDoc, system: String, prompt: String, maxTokens: Int = 8_000): String = withContext(Dispatchers.IO) {
     if (System.currentTimeMillis() < pausedUntil) throw LlmException("The free limit is used up for now")
     if (model.isBlank()) ensureModels()
     withWorkingModel(chosenModel()) { m ->
       if (provider == CloudProvider.GEMINI) geminiPdf(m, doc.geminiPart!!, system, prompt, maxTokens)
-      else anthropicPdf(m, doc.bytes, system, prompt, maxTokens)
+      else anthropicPdf(m, doc.bytes, doc.mimeType, system, prompt, maxTokens)
     }
   }
 
@@ -326,35 +359,36 @@ class CloudClient(
   }
 
   /** Gemini's Files API: start a resumable upload, send the bytes, wait until the file is ready. */
-  private fun geminiUpload(pdf: ByteArray, fileName: String): String {
+  private suspend fun geminiUpload(pdf: ByteArray, fileName: String, mimeType: String = "application/pdf"): String {
     val start = call(
       Request.Builder().url(geminiBase.substringBefore("/v1beta") + "/upload/v1beta/files")
         .header("x-goog-api-key", apiKey)
         .header("X-Goog-Upload-Protocol", "resumable")
         .header("X-Goog-Upload-Command", "start")
         .header("X-Goog-Upload-Header-Content-Length", pdf.size.toString())
-        .header("X-Goog-Upload-Header-Content-Type", "application/pdf")
+        .header("X-Goog-Upload-Header-Content-Type", mimeType)
         .post(JSONObject().put("file", JSONObject().put("display_name", fileName.take(100))).toString().toRequestBody(JSON))
         .build()
     )
     val uploadUrl = start.second["x-goog-upload-url"] ?: throw LlmException("Gemini didn't accept the upload")
     val done = call(
       Request.Builder().url(uploadUrl).header("X-Goog-Upload-Offset", "0").header("X-Goog-Upload-Command", "upload, finalize")
-        .post(pdf.toRequestBody("application/pdf".toMediaType())).build()
+        .post(pdf.toRequestBody(mimeType.toMediaType())).build()
     )
     var file = JSONObject(done.first).optJSONObject("file") ?: throw LlmException("Gemini didn't keep the file")
     for (i in 0 until 60) {
       if (file.optString("state", "ACTIVE") != "PROCESSING") break
-      Thread.sleep(2_000)
+      kotlinx.coroutines.delay(if (i < 5) 800L else 1_500L)
       file = JSONObject(call(Request.Builder().url("$geminiBase/${file.optString("name")}").header("x-goog-api-key", apiKey).get().build()).first)
     }
     if (file.optString("state") == "FAILED") throw LlmException("Gemini couldn't read the file")
     return file.optString("uri").ifBlank { throw LlmException("Gemini didn't keep the file") }
   }
 
-  private fun anthropicPdf(model: String, pdf: ByteArray, system: String, prompt: String, maxTokens: Int): String {
+  private fun anthropicPdf(model: String, pdf: ByteArray, mimeType: String, system: String, prompt: String, maxTokens: Int): String {
+    val blockType = if (mimeType.startsWith("image/")) "image" else "document"
     val content = JSONArray()
-      .put(JSONObject().put("type", "document").put("source", JSONObject().put("type", "base64").put("media_type", "application/pdf").put("data", pdf.toByteString().base64())))
+      .put(JSONObject().put("type", blockType).put("source", JSONObject().put("type", "base64").put("media_type", mimeType).put("data", pdf.toByteString().base64())))
       .put(JSONObject().put("type", "text").put("text", prompt))
     val body = JSONObject().put("model", model).put("max_tokens", maxTokens).put("temperature", 0.2).put("system", system)
       .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
@@ -403,6 +437,8 @@ class CloudClient(
       // Server-sent events: "data: {...}" lines, then "data: [DONE]".
       val out = StringBuilder()
       val reader = source.charStream().buffered()
+      var lastEmit = 0L
+      var lastEmittedLen = 0
       while (true) {
         val line = reader.readLine() ?: break
         if (!line.startsWith("data:")) continue
@@ -411,10 +447,17 @@ class CloudClient(
         val delta = runCatching { deltaOf(data) }.getOrDefault("")
         if (delta.isNotEmpty()) {
           out.append(delta)
-          onPartial(stripThinking(out.toString()))
+          val now = System.currentTimeMillis()
+          if (out.length < 400 || now - lastEmit >= 30L || '\n' in delta) {
+            lastEmit = now
+            lastEmittedLen = out.length
+            onPartial(stripThinking(out.toString()))
+          }
         }
       }
-      return stripThinking(out.toString())
+      val finalOut = stripThinking(out.toString())
+      if (out.length != lastEmittedLen && finalOut.isNotEmpty()) onPartial(finalOut)
+      return finalOut
     }
   }
 
@@ -432,16 +475,24 @@ class CloudClient(
    * dropped for now and the next one is used; otherwise the key pauses as long as the provider asks.
    */
   private fun rateLimited(code: Int, retryAfter: String?, body: String) {
-    if (code == 401 || code == 403) { onEvent?.invoke(provider, KeyEvent.REJECTED, 0L); return }
+    if (code == 401 || code == 403) {
+      onEvent?.invoke(provider, KeyEvent.REJECTED, 0L)
+      onClientEvent?.invoke(this, KeyEvent.REJECTED, 0L)
+      return
+    }
     if (code != 429) return
     if (Regex("(?i)per ?day|daily|RPD|TPD").containsMatchIn(body)) {
       onEvent?.invoke(provider, KeyEvent.DAILY_LIMIT, 0L)
+      onClientEvent?.invoke(this, KeyEvent.DAILY_LIMIT, 0L)
       throw LlmException("Daily limit reached for this model")
     }
-    val wait = (retryAfter?.toDoubleOrNull()?.times(1000)?.toLong() ?: 60_000L).coerceIn(5_000L, 6 * 3_600_000L)
+    val wait = (retryAfter?.toDoubleOrNull()?.times(1000)?.toLong() ?: 15_000L).coerceIn(3_000L, 6 * 3_600_000L)
     pausedUntil = System.currentTimeMillis() + wait
     // Free plans pause for seconds all the time; only a long wait is worth telling.
-    if (wait >= 120_000L) onEvent?.invoke(provider, KeyEvent.PAUSED, wait)
+    if (wait >= 120_000L) {
+      onEvent?.invoke(provider, KeyEvent.PAUSED, wait)
+      onClientEvent?.invoke(this, KeyEvent.PAUSED, wait)
+    }
   }
 
   private fun errorText(code: Int, body: String): String {
@@ -475,5 +526,19 @@ class CloudClient(
     private const val GEMINI_INLINE_BYTES = 14_000_000
     private val NOT_CHAT = listOf("whisper", "tts", "guard", "embed", "orpheus", "playai")
     private val JSON = "application/json; charset=utf-8".toMediaType()
+    private val SHARED_HTTP: OkHttpClient by lazy {
+      OkHttpClient.Builder()
+        .dispatcher(Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 16 })
+        .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .build()
+    }
+    private val SHARED_SLOW_HTTP: OkHttpClient by lazy {
+      SHARED_HTTP.newBuilder()
+        .readTimeout(5, TimeUnit.MINUTES)
+        .writeTimeout(2, TimeUnit.MINUTES)
+        .build()
+    }
   }
 }

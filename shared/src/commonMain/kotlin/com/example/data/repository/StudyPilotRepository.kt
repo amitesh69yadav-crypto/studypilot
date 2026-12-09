@@ -5,6 +5,7 @@ import com.example.data.ai.rag.KnowledgePassage
 import com.example.data.remote.ChatLinkFetcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.example.data.ai.ChatKnowledgeExtractor
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.ensureActive
@@ -237,9 +238,15 @@ class StudyPilotRepository(
     dao.getCourseDocumentHeaders(subject.userId).filter { it.subjectId == subject.id && it.localPath.isNotBlank() }
       .forEach { runCatching { java.io.File(it.localPath).delete() } }
     dao.deleteCourseDocumentsForSubject(subject.userId, subject.id)
+    if (subject.userId.isNotBlank()) {
+      dao.getExtractedConceptsForUser(subject.userId).first()
+        .filter { it.sourceChatId == 0L && it.subjectId == subject.id }
+        .forEach { dao.deleteExtractedConceptById(it.id) }
+    }
     val moved = own.map { it.copy(subjectId = 0L, subjectName = "General") }
     if (moved.isNotEmpty()) dao.updateTopics(moved)
     dao.deleteSubject(subject)
+    courseCache = null
     if (subject.userId.isNotBlank()) {
       deleteFromFirestore("users/${subject.userId}/subjects/${subject.id}")
       markSampleDataDeleted(subject.userId)
@@ -259,7 +266,9 @@ class StudyPilotRepository(
     "notes" to session.notes,
     "recurringDays" to session.recurringDays,
     "status" to session.status,
-    "isAlarmEnabled" to session.isAlarmEnabled
+    "isAlarmEnabled" to session.isAlarmEnabled,
+    "source" to session.source,
+    "eventKind" to session.eventKind
   )
 
   suspend fun addSession(session: TimetableSession): Long {
@@ -401,116 +410,194 @@ class StudyPilotRepository(
   // --- Connected services (calendar feeds, Canvas, Moodle, Google Classroom) ---
 
   /** What one import changed, for the status line. */
-  data class ImportSummary(val subjects: Int = 0, val topics: Int = 0, val tasks: Int = 0, val sessions: Int = 0, val updated: Int = 0, val removed: Int = 0) {
+  data class ImportSummary(
+    val subjects: Int = 0,
+    val topics: Int = 0,
+    val tasks: Int = 0,
+    val sessions: Int = 0,
+    val updated: Int = 0,
+    val removed: Int = 0,
+    val filesImportant: Int = 0,
+    val filesSkipped: Int = 0
+  ) {
     private fun n(count: Int, one: String, many: String) = "$count ${if (count == 1) one else many}"
     override fun toString(): String = listOfNotNull(
       subjects.takeIf { it > 0 }?.let { n(it, "new subject", "new subjects") },
       topics.takeIf { it > 0 }?.let { n(it, "new topic", "new topics") },
       tasks.takeIf { it > 0 }?.let { n(it, "new task", "new tasks") },
       sessions.takeIf { it > 0 }?.let { n(it, "new class", "new classes") },
+      filesImportant.takeIf { it > 0 }?.let { n(it, "study file", "study files") },
+      filesSkipped.takeIf { it > 0 }?.let { "$it unimportant skipped" },
       updated.takeIf { it > 0 }?.let { "$it updated" },
       removed.takeIf { it > 0 }?.let { "$it removed" }
     ).joinToString(", ").ifBlank { "Already up to date" }
   }
 
   /**
-   * Puts a calendar feed's events into the timetable. Each imported class remembers its event
-   * ("ics:<feed>:<uid>:<date>"), so a re-import updates moved classes and drops cancelled future ones
-   * instead of adding duplicates. Imported classes have no alarm until the student turns one on.
+   * Puts a calendar feed's events into the college timetable (lectures, exams, submissions, and
+   * holidays). Each imported event remembers its UID ("ics:<feed>:<uid>:<date>"), so re-importing
+   * updates moved events and drops cancelled future ones without duplicates.
    */
   suspend fun importCalendar(userId: String, feedUrl: String, events: List<com.example.data.connect.CalendarEvent>, today: String): ImportSummary {
     val feed = "ics:" + feedUrl.trim().hashCode().toUInt().toString(16) + ":"
     val existing = dao.getSessionsListForUser(userId)
     val mine = existing.filter { it.googleCalendarEventId?.startsWith(feed) == true }.associateBy { it.googleCalendarEventId!! }
     val subjects = dao.getSubjectsForUser(userId).first()
+    val tasks = dao.getTasksForUser(userId).first().toMutableList()
     var added = 0
     var updated = 0
     var removed = 0
+    var newTasks = 0
     val seen = HashSet<String>()
-    for (e in events.filter { !it.allDay }) {
-      val ref = feed + e.uid + ":" + e.date
-      if (!seen.add(ref)) continue
-      val subject = subjects.firstOrNull { s ->
-        (s.code.isNotBlank() && e.summary.contains(s.code, ignoreCase = true)) || e.summary.contains(s.name, ignoreCase = true)
+
+    fun matchedSubjectFor(e: com.example.data.connect.CalendarEvent): Subject? = subjects.firstOrNull { s ->
+      (s.code.isNotBlank() && e.summary.contains(s.code, ignoreCase = true)) ||
+        e.summary.contains(s.name, ignoreCase = true) ||
+        (s.name.length >= 4 && e.description.contains(s.name, ignoreCase = true))
+    }
+
+    for (e in events) {
+      val kind = com.example.data.connect.AcademicClassifier.classifyCollegeEvent(e.summary, e.description, e.allDay)
+      val includeInTimetable = !e.allDay || kind == "HOLIDAY"
+      val subject = matchedSubjectFor(e)
+      val subjectName = if (kind == "HOLIDAY") {
+        "Holiday"
+      } else {
+        subject?.name ?: e.summary.split(',', ';', '|').first().split(" - ").first().trim().take(40).ifBlank { "General" }
       }
-      val subjectName = subject?.name ?: e.summary.split(',', ';', '|').first().split(" - ").first().trim().take(40).ifBlank { "General" }
-      val notes = listOf(e.description.take(1500), "From your calendar feed").filter { it.isNotBlank() }.joinToString("\n\n")
-      val old = mine[ref]
-      if (old != null) {
-        val changed = old.copy(startTime = e.startTime, endTime = e.endTime, location = e.location, topic = e.summary.take(120))
-        if (changed != old) {
-          dao.updateSession(changed)
-          updated++
+
+      if (includeInTimetable) {
+        val ref = feed + e.uid + ":" + e.date
+        if (seen.add(ref)) {
+          val notes = listOf(e.description.take(1500), "From your college calendar feed").filter { it.isNotBlank() }.joinToString("\n\n")
+          val old = mine[ref]
+          if (old != null) {
+            val changed = old.copy(
+              startTime = if (e.allDay) "" else e.startTime,
+              endTime = if (e.allDay) "" else e.endTime,
+              location = e.location,
+              topic = e.summary.take(120),
+              source = "COLLEGE_ICS",
+              eventKind = kind
+            )
+            if (changed != old) {
+              dao.updateSession(changed)
+              updated++
+            }
+          } else {
+            val duplicate = existing.any {
+              it.date == e.date &&
+                it.startTime == (if (e.allDay) "" else e.startTime) &&
+                (it.subjectName.equals(subjectName, true) || it.topic.equals(e.summary, true))
+            }
+            if (!duplicate) {
+              dao.insertSession(
+                TimetableSession(
+                  userId = userId,
+                  subjectId = subject?.id ?: 0L,
+                  subjectName = subjectName,
+                  topic = e.summary.take(120),
+                  date = e.date,
+                  startTime = if (e.allDay) "" else e.startTime,
+                  endTime = if (e.allDay) "" else e.endTime,
+                  location = e.location,
+                  notes = notes,
+                  isAlarmEnabled = false,
+                  googleCalendarEventId = ref,
+                  sessionCategory = if (kind == "HOLIDAY") "PERSONAL" else "ACADEMIC",
+                  source = "COLLEGE_ICS",
+                  eventKind = kind
+                )
+              )
+              added++
+            }
+          }
         }
-        continue
       }
-      // A class the student already typed in by hand at the same time isn't added twice.
-      val duplicate = existing.any { it.date == e.date && it.startTime == e.startTime && (it.subjectName.equals(subjectName, true) || it.topic.equals(e.summary, true)) }
-      if (duplicate) continue
-      dao.insertSession(
-        TimetableSession(
-          userId = userId, subjectId = subject?.id ?: 0L, subjectName = subjectName, topic = e.summary.take(120),
-          date = e.date, startTime = e.startTime, endTime = e.endTime, location = e.location, notes = notes,
-          isAlarmEnabled = false, googleCalendarEventId = ref, sessionCategory = "ACADEMIC"
-        )
-      )
-      added++
+
+      if (e.date >= today && (kind == "EXAM" || kind == "ASSIGNMENT")) {
+        val taskTitle = e.summary.take(120)
+        if (tasks.none { it.title.equals(taskTitle, true) && it.dueDate == e.date }) {
+          val task = StudyTask(
+            userId = userId,
+            subjectName = subject?.name ?: "General",
+            title = taskTitle,
+            dueDate = e.date,
+            type = if (kind == "EXAM") "EXAM" else "ASSIGNMENT"
+          )
+          addTask(task)
+          tasks += task
+          newTasks++
+        }
+      }
     }
     // Future classes from this feed that it no longer lists were cancelled or moved.
     mine.values.filter { it.googleCalendarEventId !in seen && it.date >= today }.forEach {
       dao.deleteSessionById(it.id)
       removed++
     }
-    // All-day events that look like exams or deadlines become tasks.
-    val tasks = dao.getTasksForUser(userId).first()
-    var newTasks = 0
-    val deadline = Regex("(?i)exam|deadline|due|test|quiz|tenta|submission")
-    val exam = Regex("(?i)exam|tenta|test")
-    events.filter { it.allDay && it.date >= today && deadline.containsMatchIn(it.summary) }
-      .distinctBy { it.summary + it.date }
-      .forEach { e ->
-        if (tasks.none { it.title.equals(e.summary.take(120), true) && it.dueDate == e.date }) {
-          addTask(StudyTask(userId = userId, subjectName = "General", title = e.summary.take(120), dueDate = e.date, type = if (exam.containsMatchIn(e.summary)) "EXAM" else "ASSIGNMENT"))
-          newTasks++
-        }
-      }
     return ImportSummary(sessions = added, tasks = newTasks, updated = updated, removed = removed)
   }
 
+  private fun lmsSourceTag(sourceLabel: String): String = when {
+    sourceLabel.contains("canvas", true) -> "COLLEGE_CANVAS"
+    sourceLabel.contains("classroom", true) -> "COLLEGE_CLASSROOM"
+    sourceLabel.contains("moodle", true) -> "COLLEGE_MOODLE"
+    else -> "COLLEGE_LMS"
+  }
+
   /**
-   * Adds a learning system's courses: each course becomes a subject (matched by name or code if it
-   * exists), its syllabus and pages become topics, and assignments with a due date become tasks.
-   * Running it again only adds what's new and refreshes changed notes and due dates.
+   * Adds a learning system's courses: subjects, syllabus/pages, assignments, timed college calendar
+   * events (lectures, exams, submissions, holidays), and study-filtered course files.
    */
   suspend fun importCourses(
     userId: String,
     courses: List<com.example.data.connect.LmsCourse>,
     today: String,
     /** Lower-case names of courses the student removed; they aren't added back. */
-    skip: Set<String> = emptySet()
+    skip: Set<String> = emptySet(),
+    saveDir: java.io.File? = null,
+    sourceLabel: String = "LMS"
   ): ImportSummary {
     var subjects = dao.getSubjectsForUser(userId).first()
     val topics = dao.getTopicsForUser(userId).first()
-    val tasks = dao.getTasksForUser(userId).first()
+    val tasks = dao.getTasksForUser(userId).first().toMutableList()
+    val existingSessions = dao.getSessionsListForUser(userId).toMutableList()
+    val lmsSessionMap = existingSessions
+      .filter { it.googleCalendarEventId?.startsWith("lms:") == true }
+      .associateByTo(HashMap()) { it.googleCalendarEventId!! }
+    val existingDocs = dao.getCourseDocumentHeaders(userId)
+      .filter { it.externalId.isNotBlank() }
+      .associateBy { it.externalId }
+
     val palette = listOf("#5B6CFF", "#2E9E6B", "#E0823A", "#C2477C", "#3A8FD8", "#8C5BD6", "#C9A227", "#3AA6A0")
+    val sessionSource = lmsSourceTag(sourceLabel)
     var newSubjects = 0
     var newTopics = 0
     var newTasks = 0
+    var newSessions = 0
     var updated = 0
+    var filesImportant = 0
+    var filesSkipped = 0
+
+    val semesterWindowFloor = com.example.ui.orbit.shiftDate(today, -150)
     for (course in courses.filter { it.name.isNotBlank() && it.name.take(60).lowercase() !in skip }) {
       val name = course.name.take(60)
       var subject = subjects.firstOrNull { it.name.equals(name, true) || (course.code.isNotBlank() && it.code.equals(course.code, true)) }
       if (subject == null) {
         val code = course.code.take(20).ifBlank { name.take(8).uppercase() }
-        val id = addSubject(name, code, palette[(subjects.size + newSubjects) % palette.size], userId)
-        subject = Subject(id = id, userId = userId, name = name, code = code, colorHex = "")
+        val color = palette[(subjects.size + newSubjects) % palette.size]
+        val id = addSubject(name, code, color, userId)
+        subject = Subject(id = id, userId = userId, name = name, code = code, colorHex = color)
         subjects = subjects + subject
         newSubjects++
       }
+      val memoryItems = mutableListOf<Pair<String, String>>()
       for (t in course.topics) {
         val title = t.title.trim().take(80)
         if (title.isBlank()) continue
         val notes = t.text.take(12_000)
+        memoryItems += title to notes
         val old = topics.firstOrNull { it.subjectId == subject.id && it.title.equals(title, true) }
         if (old == null) {
           addTopic(
@@ -525,20 +612,193 @@ class StudyPilotRepository(
           updated++
         }
       }
+      if (memoryItems.isNotEmpty()) {
+        syncMemoryConceptsForSubject(
+          userId = userId,
+          subjectId = subject.id,
+          subjectName = subject.name,
+          sourceTag = sourceLabel,
+          sourceTitle = "$sourceLabel · ${course.name}",
+          items = memoryItems
+        )
+      }
       for (a in course.assignments.filter { it.dueDate.isNotBlank() }) {
         val title = a.title.trim().take(120)
         val old = tasks.firstOrNull { it.subjectName.equals(subject.name, true) && it.title.equals(title, true) }
         if (old == null) {
-          if (a.dueDate < today) continue // past work isn't worth a task now
-          addTask(StudyTask(userId = userId, subjectName = subject.name, title = title, dueDate = a.dueDate, type = if (a.isExam) "EXAM" else "ASSIGNMENT"))
+          if (a.dueDate < today) continue
+          val created = StudyTask(userId = userId, subjectName = subject.name, title = title, dueDate = a.dueDate, type = if (a.isExam) "EXAM" else "ASSIGNMENT")
+          addTask(created)
+          tasks += created
           newTasks++
         } else if (old.dueDate != a.dueDate && !old.isCompleted) {
           updateTask(old.copy(dueDate = a.dueDate))
           updated++
         }
       }
+
+      // College calendar events from LMS (lectures, exams, assignment submissions, holidays).
+      // Also updates any matching uploaded timetable session (`COLLEGE_UPLOAD`) when Canvas changes time/room/date!
+      val seenCourseRefs = HashSet<String>()
+      for (ev in course.events) {
+        if (ev.date.isBlank() || (ev.date < semesterWindowFloor && !ev.kind.equals("HOLIDAY", true))) continue
+        val ref = "lms:${ev.uid}"
+        seenCourseRefs += ref
+        val evSubjectName = if (ev.kind == "HOLIDAY") "Holiday" else subject.name
+        val evSubjectId = if (ev.kind == "HOLIDAY") 0L else subject.id
+
+        val uploadMatch = if (lmsSessionMap[ref] == null) {
+          existingSessions.firstOrNull { s ->
+            s.source.equals("COLLEGE_UPLOAD", true) &&
+              (s.subjectId == evSubjectId || s.subjectName.equals(evSubjectName, true)) &&
+              (
+                (s.date == ev.date && (s.topic.equals(ev.title, true) || s.startTime == ev.startTime ||
+                  existingSessions.count { it.source.equals("COLLEGE_UPLOAD", true) && it.date == ev.date && it.subjectName.equals(evSubjectName, true) } == 1)) ||
+                  (s.topic.equals(ev.title, true) && kotlin.math.abs(daysDiffSimple(s.date, ev.date)) <= 7)
+                )
+          }
+        } else null
+
+        val old = lmsSessionMap[ref] ?: uploadMatch
+        if (old != null) {
+          val changed = old.copy(
+            subjectId = evSubjectId,
+            subjectName = evSubjectName,
+            topic = ev.title.take(120),
+            date = ev.date,
+            startTime = ev.startTime,
+            endTime = ev.endTime,
+            location = ev.location.ifBlank { old.location },
+            notes = ev.description.take(1200).ifBlank { old.notes },
+            googleCalendarEventId = ref,
+            source = sessionSource,
+            eventKind = ev.kind
+          )
+          if (changed != old) {
+            dao.updateSession(changed)
+            val idxOld = existingSessions.indexOfFirst { it.id == old.id }
+            if (idxOld >= 0) existingSessions[idxOld] = changed
+            lmsSessionMap[ref] = changed
+            updated++
+          } else if (uploadMatch != null) {
+            lmsSessionMap[ref] = changed
+          }
+        } else {
+          val duplicate = existingSessions.any {
+            it.date == ev.date &&
+              it.startTime == ev.startTime &&
+              it.topic.equals(ev.title, true) &&
+              it.subjectName.equals(evSubjectName, true)
+          }
+          if (!duplicate) {
+            val inserted = TimetableSession(
+              userId = userId,
+              subjectId = evSubjectId,
+              subjectName = evSubjectName,
+              topic = ev.title.take(120),
+              date = ev.date,
+              startTime = ev.startTime,
+              endTime = ev.endTime,
+              location = ev.location.ifBlank { sourceLabel },
+              notes = ev.description.take(1200).ifBlank { "Imported from $sourceLabel" },
+              isAlarmEnabled = false,
+              googleCalendarEventId = ref,
+              sessionCategory = if (ev.kind == "HOLIDAY") "PERSONAL" else "ACADEMIC",
+              source = sessionSource,
+              eventKind = ev.kind
+            )
+            val sid = dao.insertSession(inserted)
+            val stored = inserted.copy(id = sid)
+            lmsSessionMap[ref] = stored
+            existingSessions += stored
+            newSessions++
+          }
+        }
+      }
+      // Drop future LMS-owned classes for this subject if Canvas removed or moved them off the schedule.
+      if (course.events.isNotEmpty()) {
+        existingSessions
+          .filter { s ->
+            s.source == sessionSource &&
+              s.subjectId == subject.id &&
+              s.date >= today &&
+              s.googleCalendarEventId?.startsWith("lms:") == true &&
+              s.googleCalendarEventId !in seenCourseRefs
+          }
+          .toList()
+          .forEach { stale ->
+            dao.deleteSessionById(stale.id)
+            existingSessions.removeAll { it.id == stale.id }
+            lmsSessionMap.remove(stale.googleCalendarEventId)
+          }
+      }
+
+      // Automated course file ingestion & Important/Unimportant pre-scan filter
+      if (saveDir != null && course.files.isNotEmpty()) {
+        for (f in course.files.take(20)) {
+          val prev = existingDocs[f.externalId]
+          val localExists = prev != null && prev.localPath.isNotBlank() && java.io.File(prev.localPath).isFile
+          if (prev != null && localExists && (prev.remoteUpdatedAt == f.remoteUpdatedAt || f.remoteUpdatedAt.isBlank())) {
+            continue
+          }
+          val bytes = runCatching {
+            com.example.data.connect.LmsHttp.getBytes(f.downloadUrl, f.bearerToken)
+          }.getOrNull() ?: continue
+          if (bytes.isEmpty()) continue
+
+          val peekText = withContext(Dispatchers.Default) {
+            com.example.data.docs.DocumentText.quickPeek(bytes, f.fileType, maxPages = 2)
+          }
+          val decision = com.example.data.connect.AcademicClassifier.classifyDocumentRelevance(
+            fileName = f.title,
+            sampleText = peekText,
+            sourceContext = f.contextHint
+          )
+          // Preserve manual user override if the file already existed.
+          val isImportant = prev?.isImportant ?: decision.isImportant
+          val reason = if (prev != null) prev.filterReason.ifBlank { decision.reason } else decision.reason
+          val subDir = if (isImportant) safeName(subject.name) else java.io.File(safeName(subject.name), "Unimportant").path
+          val target = uniqueFile(java.io.File(saveDir, subDir), safeName(f.title.take(160)))
+          withContext(Dispatchers.IO) {
+            target.parentFile?.mkdirs()
+            target.writeBytes(bytes)
+          }
+          dao.upsertCourseDocument(
+            com.example.data.model.CourseDocument(
+              id = prev?.id ?: 0L,
+              userId = userId,
+              subjectId = subject.id,
+              subjectName = subject.name,
+              title = f.title.take(160),
+              source = sourceLabel.lowercase(),
+              externalId = f.externalId,
+              url = f.url,
+              fileType = f.fileType,
+              remoteUpdatedAt = f.remoteUpdatedAt,
+              pageCount = prev?.pageCount ?: 0,
+              text = if (isImportant) prev?.text.orEmpty() else "",
+              localPath = target.absolutePath,
+              sizeBytes = bytes.size.toLong(),
+              useForStudy = isImportant,
+              quizStatus = if (isImportant) "queued_ocr" else "skipped_unimportant",
+              quizProgress = if (isImportant) 2 else 0,
+              relevance = if (isImportant) "IMPORTANT" else "UNIMPORTANT",
+              filterReason = reason
+            )
+          )
+          if (isImportant) filesImportant++ else filesSkipped++
+        }
+      }
     }
-    return ImportSummary(subjects = newSubjects, topics = newTopics, tasks = newTasks, updated = updated)
+    return ImportSummary(
+      subjects = newSubjects,
+      topics = newTopics,
+      tasks = newTasks,
+      sessions = newSessions,
+      updated = updated,
+      filesImportant = filesImportant,
+      filesSkipped = filesSkipped
+    )
   }
 
   // --- Notes ---
@@ -560,9 +820,11 @@ class StudyPilotRepository(
     subjectContext: String? = null,
     onPartial: ((String) -> Unit)? = null,
     knowledge: List<KnowledgePassage> = emptyList(),
-    strict: Boolean = false
+    strict: Boolean = false,
+    resolvedBackends: List<com.example.data.ai.llm.LlmBackend>? = null,
+    onBackendSelected: ((String) -> Unit)? = null
   ): com.example.data.remote.ChatResponse {
-    return ai.chat(history, systemInstruction, subjectContext, onPartial, knowledge, strict)
+    return ai.chat(history, systemInstruction, subjectContext, onPartial, knowledge, strict, resolvedBackends, onBackendSelected)
   }
 
   // --- AI Tutor History & Persistence ---
@@ -833,13 +1095,17 @@ class StudyPilotRepository(
   }
 
   /** Passages from the student's material that answer [query], leaving out the conversation in progress. */
-  suspend fun searchKnowledge(userId: String, query: String, currentSessionTitle: String? = null): List<KnowledgePassage> {
-    val own = knowledgeIndex(userId).search(query, limit = 6)
-      .filterNot { currentSessionTitle != null && it.sourceTitle == "Tutor chat: $currentSessionTitle" }
-      .filter { it.subject.isBlank() } // course pages come from the course-material search below
-      .take(3)
-    val course = searchCourseMaterial(userId, query, subjectName = null, limit = 3)
-    return (own + course).take(6)
+  suspend fun searchKnowledge(userId: String, query: String, currentSessionTitle: String? = null): List<KnowledgePassage> = kotlinx.coroutines.coroutineScope {
+    val ownDeferred = async(Dispatchers.Default) {
+      knowledgeIndex(userId).search(query, limit = 6)
+        .filterNot { currentSessionTitle != null && it.sourceTitle == "Tutor chat: $currentSessionTitle" }
+        .filter { it.subject.isBlank() } // course pages come from the course-material search below
+        .take(3)
+    }
+    val courseDeferred = async(Dispatchers.Default) {
+      searchCourseMaterial(userId, query, subjectName = null, limit = 3)
+    }
+    (ownDeferred.await() + courseDeferred.await()).take(6)
   }
 
   /** Removes questions whose topic no longer exists (left by older versions). Returns how many. */
@@ -890,17 +1156,22 @@ class StudyPilotRepository(
    * subject if it's new. Its text is read now; a copy is kept in [saveDir] when the device keeps files
    * (the PC). [scanDocument] then finds its topics. Returns the document's id.
    */
-  suspend fun addUploadedDocument(userId: String, fileName: String, bytes: ByteArray, subjectName: String, saveDir: java.io.File?): Long {
-    val type = com.example.data.docs.DocumentText.typeOf(fileName) ?: throw IllegalArgumentException("Only PDF, PowerPoint (.pptx) and Word (.docx) files can be added.")
+  suspend fun addUploadedDocument(userId: String, fileName: String, bytes: ByteArray, subjectName: String, saveDir: java.io.File?, selectedPages: Set<Int>? = null, deferOcr: Boolean = false): Long {
+    val type = com.example.data.docs.DocumentText.typeOf(fileName) ?: throw IllegalArgumentException("Only PDF, PowerPoint (.pptx), Excel (.xlsx), Word (.docx) and image files can be added.")
     val name = subjectName.trim().ifBlank { "General" }
     val subjects = dao.getSubjectsForUser(userId).first()
+    val subjectColor = listOf("#5B6CFF", "#2E9E6B", "#E0823A", "#C2477C", "#3A8FD8")[subjects.size % 5]
     val subject = subjects.firstOrNull { it.name.equals(name, ignoreCase = true) }
       ?: if (name.equals("General", ignoreCase = true)) null
-      else addSubject(name, name.take(8).uppercase(), listOf("#5B6CFF", "#2E9E6B", "#E0823A", "#C2477C", "#3A8FD8")[subjects.size % 5], userId)
-        .let { id -> Subject(id = id, userId = userId, name = name, code = name.take(8).uppercase(), colorHex = "") }
-    val pages = withContext(Dispatchers.Default) { com.example.data.docs.DocumentText.pages(bytes, type) }
+      else addSubject(name, name.take(8).uppercase(), subjectColor, userId)
+        .let { id -> Subject(id = id, userId = userId, name = name, code = name.take(8).uppercase(), colorHex = subjectColor) }
+    val pages = withContext(Dispatchers.Default) {
+      if (deferOcr && type != "image") com.example.data.docs.DocumentText.pages(bytes, type)
+      else com.example.data.docs.DocumentText.pagesWithOcr(bytes, type, selectedPages)
+    }.mapIndexed { idx, text -> if (selectedPages == null || (idx + 1) in selectedPages) text else "" }
     val target = saveDir?.let { dir -> uniqueFile(java.io.File(dir, safeName(subject?.name ?: "General")), safeName(fileName.take(160))) }
     if (target != null) withContext(Dispatchers.IO) { target.parentFile?.mkdirs(); target.writeBytes(bytes) }
+    courseCache = null
     return dao.upsertCourseDocument(
       com.example.data.model.CourseDocument(
         userId = userId,
@@ -917,12 +1188,70 @@ class StudyPilotRepository(
         localPath = target?.absolutePath.orEmpty(),
         sizeBytes = bytes.size.toLong(),
         useForStudy = true,
-        quizStatus = "queued"
+        quizStatus = if (deferOcr) "queued_ocr" else "queued",
+        quizProgress = 2
       )
     )
   }
 
   suspend fun document(id: Long) = dao.getCourseDocument(id)
+
+  /**
+   * Upserts knowledge entries into Memory (`extracted_concepts`) when connected applications
+   * (Canvas, Classroom, Moodle) or scanned documents fetch new study material.
+   */
+  suspend fun syncMemoryConceptsForSubject(
+    userId: String,
+    subjectId: Long?,
+    subjectName: String,
+    sourceTag: String,
+    sourceTitle: String,
+    items: List<Pair<String, String>>
+  ) {
+    if (userId.isBlank() || items.isEmpty()) return
+    val existing = dao.getExtractedConceptsForUser(userId).first()
+      .filter { it.subjectName.equals(subjectName, true) }
+    val byName = existing.associateByTo(HashMap()) { it.conceptName.trim().lowercase() }
+    val now = System.currentTimeMillis()
+    for ((rawTitle, rawBody) in items.take(25)) {
+      val title = rawTitle.trim().take(80)
+      val body = rawBody.trim()
+      if (title.isBlank() || body.isBlank()) continue
+      val lines = body.lines().map { it.trim().removePrefix("- ").removePrefix("• ") }.filter { it.length > 8 }
+      val defText = lines.take(2).joinToString(" ").take(360).ifBlank { body.take(360) }
+      val keyText = lines.drop(1).take(4).joinToString("\n").take(500)
+      val prev = byName[title.lowercase()]
+      if (prev == null) {
+        val inserted = ExtractedConcept(
+          userId = userId,
+          sourceChatId = 0L,
+          sourceChatTitle = sourceTitle.take(120),
+          subjectId = subjectId,
+          subjectName = subjectName,
+          topic = title,
+          conceptName = title,
+          definition = defText,
+          technicalDetails = body.take(900),
+          keyFacts = keyText,
+          extractedAt = now,
+          tags = sourceTag
+        )
+        val cid = dao.insertExtractedConcept(inserted)
+        byName[title.lowercase()] = inserted.copy(id = cid)
+      } else if (prev.sourceChatId == 0L && (prev.definition != defText || prev.technicalDetails != body.take(900))) {
+        val updated = prev.copy(
+          subjectId = subjectId ?: prev.subjectId,
+          sourceChatTitle = sourceTitle.take(120),
+          definition = defText,
+          technicalDetails = body.take(900),
+          keyFacts = keyText,
+          tags = sourceTag
+        )
+        dao.updateExtractedConcept(updated)
+        byName[title.lowercase()] = updated
+      }
+    }
+  }
 
   /** Removes a document: its topics (and their questions), its record, and the kept copy. */
   suspend fun removeDocument(userId: String, docId: Long) {
@@ -931,6 +1260,440 @@ class StudyPilotRepository(
     dao.deleteCourseDocument(doc.id)
     if (doc.localPath.isNotBlank()) runCatching { java.io.File(doc.localPath).delete() }
     courseCache = null
+  }
+
+  data class AutoImportResult(
+    val importantIds: List<Long>,
+    val importantCount: Int,
+    val unimportantCount: Int,
+    val bySubject: Map<String, Int>
+  )
+
+  /**
+   * Automatically classifies a batch of picked files:
+   * - Rejects non-study files (news, newsletters, flyers, admin clutter) into the Unimportant tab
+   *   WITHOUT running OCR or AI scanning, saving energy and time.
+   * - Matches Important study files to the best Subject automatically and queues them for scanning.
+   */
+  suspend fun autoImportDocuments(
+    userId: String,
+    files: List<com.example.platform.PlatformActions.PickedFile>,
+    saveDir: java.io.File?,
+    hintSubject: String? = null
+  ): AutoImportResult {
+    val subjects = dao.getSubjectsForUser(userId).first()
+    val topics = dao.getTopicsForUser(userId).first()
+    val existing = dao.getCourseDocumentHeaders(userId)
+    val importantIds = mutableListOf<Long>()
+    var importantCount = 0
+    var unimportantCount = 0
+    val bySubject = LinkedHashMap<String, Int>()
+
+    for (file in files) {
+      val type = com.example.data.docs.DocumentText.typeOf(file.name) ?: continue
+      val alreadyExists = existing.any {
+        it.title.equals(file.name.take(160), true) && it.sizeBytes == file.bytes.size.toLong()
+      }
+      if (alreadyExists) continue
+
+      val peekText = withContext(Dispatchers.Default) {
+        com.example.data.docs.DocumentText.quickPeek(file.bytes, type, maxPages = 2)
+      }
+      val relevance = com.example.data.connect.AcademicClassifier.classifyDocumentRelevance(
+        fileName = file.name,
+        sampleText = peekText
+      )
+      val matched = com.example.data.connect.AcademicClassifier.detectSubjectForFile(
+        fileName = file.name,
+        sampleText = peekText,
+        subjects = subjects,
+        topics = topics,
+        hintSubject = hintSubject
+      )
+      val subjectId = matched.subject?.id ?: 0L
+      val subjectName = matched.subjectName
+      val folderName = if (relevance.isImportant) safeName(subjectName) else java.io.File(safeName(subjectName), "Unimportant").path
+      val target = saveDir?.let { dir -> uniqueFile(java.io.File(dir, folderName), safeName(file.name.take(160))) }
+      if (target != null) {
+        withContext(Dispatchers.IO) {
+          target.parentFile?.mkdirs()
+          target.writeBytes(file.bytes)
+        }
+      }
+      val id = dao.upsertCourseDocument(
+        com.example.data.model.CourseDocument(
+          userId = userId,
+          subjectId = subjectId,
+          subjectName = subjectName,
+          title = file.name.take(160),
+          source = "upload",
+          externalId = "auto:" + java.util.UUID.randomUUID().toString(),
+          url = "",
+          fileType = type,
+          remoteUpdatedAt = System.currentTimeMillis().toString(),
+          pageCount = 0,
+          text = "",
+          localPath = target?.absolutePath.orEmpty(),
+          sizeBytes = file.bytes.size.toLong(),
+          useForStudy = relevance.isImportant,
+          quizStatus = if (relevance.isImportant) "queued_ocr" else "skipped_unimportant",
+          quizProgress = if (relevance.isImportant) 2 else 0,
+          relevance = if (relevance.isImportant) "IMPORTANT" else "UNIMPORTANT",
+          filterReason = relevance.reason
+        )
+      )
+      if (relevance.isImportant) {
+        importantIds += id
+        importantCount++
+        bySubject[subjectName] = (bySubject[subjectName] ?: 0) + 1
+      } else {
+        unimportantCount++
+      }
+    }
+    courseCache = null
+    return AutoImportResult(importantIds, importantCount, unimportantCount, bySubject)
+  }
+
+  /** Transfers a previously skipped Unimportant file into Important and queues it for scanning. */
+  suspend fun moveDocumentToImportant(docId: Long) {
+    dao.updateCourseDocumentRelevance(
+      id = docId,
+      relevance = "IMPORTANT",
+      useForStudy = true,
+      quizStatus = "queued_ocr",
+      quizProgress = 2,
+      filterReason = "Moved to Important by you"
+    )
+    courseCache = null
+  }
+
+  /** Moves a file into Unimportant (removes it from future scanning & study quizzes without deleting the file). */
+  suspend fun moveDocumentToUnimportant(docId: Long) {
+    dao.updateCourseDocumentRelevance(
+      id = docId,
+      relevance = "UNIMPORTANT",
+      useForStudy = false,
+      quizStatus = "skipped_unimportant",
+      quizProgress = 0,
+      filterReason = "Moved to Unimportant by you"
+    )
+    courseCache = null
+  }
+
+  /** Deletes all Unimportant files (and their local copies) for [userId]. */
+  suspend fun deleteUnimportantDocuments(userId: String, onlyIds: Set<Long>? = null): Int {
+    // Only the files the student was shown (one subject's list), never every subject's.
+    val unimportant = dao.getCourseDocumentHeaders(userId).filter { !it.isImportant && (onlyIds == null || it.id in onlyIds) }
+    for (doc in unimportant) {
+      removeDocument(userId, doc.id)
+    }
+    return unimportant.size
+  }
+
+  private fun daysDiffSimple(aYmd: String, bYmd: String): Int = runCatching {
+    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+    val a = fmt.parse(aYmd)!!.time
+    val b = fmt.parse(bYmd)!!.time
+    ((b - a) / 86_400_000L).toInt()
+  }.getOrDefault(999)
+
+  data class TimetableUploadResult(
+    val filesProcessed: Int,
+    val sessionsAdded: Int,
+    val sessionsUpdated: Int,
+    val tasksAdded: Int
+  )
+
+  /**
+   * Parses one or multiple uploaded timetable files in any supported format (PDF, Word `.docx`,
+   * Excel `.xlsx`, PowerPoint `.pptx`, `.ics`, CSV/text, HTML, or PNG/JPG/WebP screenshot via OCR)
+   * and updates the College Timetable (`source = "COLLEGE_UPLOAD"`). Subsequent Canvas syncs update
+   * these entries automatically if class times, rooms, or dates change.
+   */
+  suspend fun importTimetableDocuments(
+    userId: String,
+    files: List<com.example.platform.PlatformActions.PickedFile>,
+    today: String = todayIso()
+  ): TimetableUploadResult {
+    val subjects = dao.getSubjectsForUser(userId).first()
+    val topics = dao.getTopicsForUser(userId).first()
+    val tasks = dao.getTasksForUser(userId).first().toMutableList()
+    val existingSessions = dao.getSessionsListForUser(userId).toMutableList()
+    val uploadMap = existingSessions
+      .filter { it.googleCalendarEventId?.startsWith("upload:") == true }
+      .associateByTo(HashMap()) { it.googleCalendarEventId!! }
+
+    var filesProcessed = 0
+    var sessionsAdded = 0
+    var sessionsUpdated = 0
+    var tasksAdded = 0
+    val nowMs = System.currentTimeMillis()
+
+    for (file in files) {
+      val lower = file.name.trim().lowercase()
+      val baseCourse = file.name.substringBeforeLast('.').replace('_', ' ').replace('-', ' ').trim()
+      val fileKey = file.name.trim().lowercase().hashCode().toUInt().toString(16)
+
+      val events: List<com.example.data.connect.LmsCalendarItem> = when {
+        lower.endsWith(".ics") || lower.endsWith(".ical") -> {
+          val text = decodeTextSmart(file.bytes)
+          parseIcalItems(text, nowMs)
+        }
+        lower.endsWith(".html") || lower.endsWith(".htm") -> {
+          val html = decodeTextSmart(file.bytes)
+          parseHtmlTimetableItems(html, "html:$fileKey", baseCourse)
+        }
+        lower.endsWith(".csv") || lower.endsWith(".tsv") || lower.endsWith(".tab") || lower.endsWith(".txt") -> {
+          val text = decodeTextSmart(file.bytes)
+          when {
+            text.contains("BEGIN:VCALENDAR", ignoreCase = true) -> parseIcalItems(text, nowMs)
+            text.contains("<tr", ignoreCase = true) && text.contains("<td", ignoreCase = true) ->
+              parseHtmlTimetableItems(text, "html:$fileKey", baseCourse)
+            text.contains("<Row", ignoreCase = false) && text.contains("<Data", ignoreCase = false) ->
+              com.example.data.connect.AcademicClassifier.extractEventsFromDelimitedRows(
+                com.example.data.docs.XlsExtractor.extractSpreadsheetXml(file.bytes), "xml:$fileKey", baseCourse
+              )
+            else -> com.example.data.connect.AcademicClassifier.extractEventsFromDelimitedRows(
+              text, "txt:$fileKey", baseCourse
+            )
+          }
+        }
+        lower.endsWith(".xls") -> {
+          val rawText = withContext(Dispatchers.Default) {
+            when {
+              com.example.data.docs.XlsExtractor.isZip(file.bytes) ->
+                com.example.data.docs.DocumentText.pages(file.bytes, "xlsx").joinToString("\n")
+              com.example.data.docs.XlsExtractor.isOle2(file.bytes) ->
+                com.example.data.docs.XlsExtractor.extractBiff8Rows(file.bytes)
+              else -> {
+                val txt = decodeTextSmart(file.bytes)
+                when {
+                  txt.contains("<tr", ignoreCase = true) && txt.contains("<td", ignoreCase = true) -> txt
+                  txt.contains("<Row") && txt.contains("<Data") ->
+                    com.example.data.docs.XlsExtractor.extractSpreadsheetXml(file.bytes)
+                  else -> txt
+                }
+              }
+            }
+          }
+          if (rawText.contains("<tr", ignoreCase = true) && rawText.contains("<td", ignoreCase = true)) {
+            parseHtmlTimetableItems(rawText, "xls:$fileKey", baseCourse)
+          } else {
+            com.example.data.connect.AcademicClassifier.extractEventsFromDelimitedRows(rawText, "xls:$fileKey", baseCourse)
+          }
+        }
+        else -> {
+          val docType = com.example.data.docs.DocumentText.typeOf(file.name) ?: continue
+          val rawText = withContext(Dispatchers.Default) {
+            if (docType == "image") {
+              com.example.data.docs.DocumentText.pagesWithOcr(file.bytes, "image").joinToString("\n")
+            } else {
+              val extracted = com.example.data.docs.DocumentText.pages(file.bytes, docType)
+              val joined = extracted.joinToString("\n")
+              if (docType == "pdf" && joined.trim().length < 60) {
+                com.example.data.docs.DocumentText.pagesWithOcr(file.bytes, "pdf").joinToString("\n")
+              } else joined
+            }
+          }
+          com.example.data.connect.AcademicClassifier.extractEventsFromDelimitedRows(rawText, "$docType:$fileKey", baseCourse)
+        }
+      }.distinctBy { it.date + "|" + it.startTime + "|" + it.kind + "|" + it.title.lowercase() }
+
+      if (events.isNotEmpty()) filesProcessed++
+
+      for (ev in events) {
+        if (ev.date.isBlank()) continue
+        val match = com.example.data.connect.AcademicClassifier.detectSubjectForFile(
+          fileName = ev.courseName.ifBlank { file.name },
+          sampleText = "${ev.courseName}\n${ev.title}\n${ev.description}",
+          subjects = subjects,
+          topics = topics,
+          hintSubject = ev.courseName
+        )
+        val isHol = ev.kind.equals("HOLIDAY", true)
+        val subjectId = if (isHol) 0L else (match.subject?.id ?: 0L)
+        val subjectName = if (isHol) "Holiday" else match.subject?.name ?: ev.courseName.ifBlank { baseCourse }.take(50).ifBlank { "General" }
+        val ref = "upload:$fileKey:${ev.uid}"
+        val old = uploadMap[ref]
+        if (old != null) {
+          val updatedRow = old.copy(
+            subjectId = subjectId,
+            subjectName = subjectName,
+            topic = ev.title.take(120),
+            date = ev.date,
+            startTime = ev.startTime,
+            endTime = ev.endTime,
+            location = ev.location.ifBlank { old.location },
+            eventKind = ev.kind,
+            source = "COLLEGE_UPLOAD"
+          )
+          if (updatedRow != old) {
+            dao.updateSession(updatedRow)
+            uploadMap[ref] = updatedRow
+            sessionsUpdated++
+          }
+        } else {
+          // If Canvas already imported this exact class, keep Canvas as live source rather than duplicating.
+          val existsInCollege = existingSessions.any {
+            it.isCollegeEvent && it.date == ev.date && it.startTime == ev.startTime &&
+              (it.topic.equals(ev.title, true) || it.subjectName.equals(subjectName, true))
+          }
+          if (!existsInCollege) {
+            val inserted = TimetableSession(
+              userId = userId,
+              subjectId = subjectId,
+              subjectName = subjectName,
+              topic = ev.title.take(120),
+              date = ev.date,
+              startTime = ev.startTime,
+              endTime = ev.endTime,
+              location = ev.location.ifBlank { file.name.take(40) },
+              notes = ev.description.take(1200).ifBlank { "Imported from ${file.name}" },
+              isAlarmEnabled = false,
+              googleCalendarEventId = ref,
+              sessionCategory = if (isHol) "PERSONAL" else "ACADEMIC",
+              source = "COLLEGE_UPLOAD",
+              eventKind = ev.kind
+            )
+            val sid = dao.insertSession(inserted)
+            val stored = inserted.copy(id = sid)
+            uploadMap[ref] = stored
+            existingSessions += stored
+            sessionsAdded++
+          }
+        }
+
+        if (ev.date >= today && (ev.kind == "EXAM" || ev.kind == "ASSIGNMENT")) {
+          val taskTitle = ev.title.take(120)
+          if (tasks.none { it.title.equals(taskTitle, true) && it.dueDate == ev.date }) {
+            val created = StudyTask(
+              userId = userId,
+              subjectName = subjectName,
+              title = taskTitle,
+              dueDate = ev.date,
+              type = if (ev.kind == "EXAM") "EXAM" else "ASSIGNMENT"
+            )
+            addTask(created)
+            tasks += created
+            tasksAdded++
+          }
+        }
+      }
+    }
+    return TimetableUploadResult(filesProcessed, sessionsAdded, sessionsUpdated, tasksAdded)
+  }
+
+  /** Imports pasted timetable text (CSV, TSV, ICS, HTML, or plain lines) into the College Timetable. */
+  suspend fun importTimetableText(
+    userId: String,
+    rawText: String,
+    sourceName: String = "Pasted_Timetable",
+    today: String = todayIso()
+  ): TimetableUploadResult {
+    val clean = rawText.trim()
+    if (clean.isBlank()) return TimetableUploadResult(0, 0, 0, 0)
+    val ext = when {
+      clean.contains("BEGIN:VCALENDAR", ignoreCase = true) -> "ics"
+      clean.contains("<tr", ignoreCase = true) && clean.contains("<td", ignoreCase = true) -> "html"
+      else -> "csv"
+    }
+    return importTimetableDocuments(
+      userId = userId,
+      files = listOf(com.example.platform.PlatformActions.PickedFile("${sourceName.trim()}.$ext", clean.encodeToByteArray())),
+      today = today
+    )
+  }
+
+  private fun decodeTextSmart(bytes: ByteArray): String {
+    if (bytes.size >= 2) {
+      if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+        return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE).removePrefix("\uFEFF")
+      }
+      if (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+        return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE).removePrefix("\uFEFF")
+      }
+    }
+    if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
+      return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+    }
+    if (bytes.size >= 8) {
+      val limit = minOf(64, bytes.size)
+      val oddNuls = (1 until limit step 2).count { bytes[it] == 0.toByte() }
+      val evenPrintable = (0 until limit step 2).count { bytes[it] in 0x20..0x7E }
+      if (oddNuls > limit / 4 && evenPrintable > limit / 4) {
+        return String(bytes, Charsets.UTF_16LE).removePrefix("\uFEFF")
+      }
+    }
+    return try {
+      val dec = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+      dec.decode(java.nio.ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+    } catch (_: Exception) {
+      String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1).removePrefix("\uFEFF")
+    }
+  }
+
+  private fun parseIcalItems(text: String, nowMs: Long): List<com.example.data.connect.LmsCalendarItem> =
+    com.example.data.connect.Ical.parse(text, nowMs - 150L * 86_400_000L, nowMs + 240L * 86_400_000L)
+      .map { e ->
+        val kind = com.example.data.connect.AcademicClassifier.classifyCollegeEvent(e.summary, e.description, e.allDay)
+        com.example.data.connect.LmsCalendarItem(
+          uid = e.uid + ":" + e.date,
+          title = e.summary,
+          kind = kind,
+          date = e.date,
+          startTime = if (kind == "HOLIDAY" || e.allDay) "" else e.startTime,
+          endTime = if (kind == "HOLIDAY" || e.allDay) "" else e.endTime,
+          location = e.location,
+          description = e.description,
+          allDay = kind == "HOLIDAY" || e.allDay
+        )
+      }
+
+  private fun parseHtmlTimetableItems(
+    html: String,
+    uidPrefix: String,
+    baseCourse: String
+  ): List<com.example.data.connect.LmsCalendarItem> {
+    val fromTables = com.example.data.connect.AcademicClassifier.extractEventsFromHtmlTables(html, uidPrefix, baseCourse)
+    val tableSlots = fromTables.mapTo(HashSet()) { "${it.date}|${it.startTime}|${it.kind}" }
+    val fromText = com.example.data.connect.AcademicClassifier.extractEventsFromText(
+      com.example.data.connect.Html.toText(html), uidPrefix, baseCourse, allowLectures = true
+    ).filter { "${it.date}|${it.startTime}|${it.kind}" !in tableSlots }
+    return fromTables + fromText
+  }
+
+  /**
+   * Plans non-overlapping personal study blocks across [dates] around the user's college schedule
+   * (lectures, exams, assignment deadlines, and holidays).
+   */
+  suspend fun planStudyAroundCollege(userId: String, dates: List<String>, maxPerDay: Int = 2): Pair<Int, Int> {
+    val sessions = dao.getSessionsListForUser(userId).toMutableList()
+    val subjects = dao.getSubjectsForUser(userId).first()
+    val tasks = dao.getTasksForUser(userId).first()
+    val topics = dao.getTopicsForUser(userId).first()
+    var added = 0
+    var holidaysSkipped = 0
+    for (date in dates.distinct()) {
+      val isHoliday = sessions.any { it.date == date && it.eventKind.equals("HOLIDAY", true) }
+      val blocks = com.example.data.connect.AcademicClassifier.buildStudyPlanBlocksAroundCollege(
+        userId = userId,
+        date = date,
+        existingSessions = sessions,
+        subjects = subjects,
+        tasks = tasks,
+        topics = topics,
+        maxBlocks = maxPerDay
+      )
+      if (isHoliday && blocks.isEmpty()) holidaysSkipped++
+      for (b in blocks) {
+        val sid = addSession(b)
+        sessions += b.copy(id = sid)
+        added++
+      }
+    }
+    return added to holidaysSkipped
   }
 
   /** The topics read from a document, for a quiz on just that document. */
@@ -957,39 +1720,121 @@ class StudyPilotRepository(
    */
   suspend fun scanDocument(
     userId: String,
-    docId: Long
+    docId: Long,
+    selectedPages: Set<Int>? = null
   ): Boolean {
     var doc = dao.getCourseDocument(docId) ?: return false
+    if (!doc.isImportant) return false
     suspend fun stage(status: String, progress: Int) = dao.setQuizStatus(doc.id, status, progress)
     return try {
-      stage("reading", 5)
-      // A PDF and a key that reads PDFs (Gemini, Claude): the model reads the whole file itself,
-      // pictures and formulas included, which beats its extracted text.
       val file = doc.localPath.takeIf { it.isNotBlank() }?.let { java.io.File(it) }?.takeIf { it.isFile }
-      val missed = mutableSetOf<Int>()
-      val wholePdf = file?.takeIf { doc.fileType.equals("pdf", true) || it.name.endsWith(".pdf", true) }
-        ?.takeIf { ai.canReadPdf(it.length().toInt()) }
-        ?.let { f ->
-          stage("topics", 15)
-          ai.topicsInPdf(doc.title, doc.subjectName, withContext(Dispatchers.IO) { f.readBytes() }, doc.pageCount, missed) { done, total ->
-            stage("topics", 15 + 70 * done / total)
-          }?.takeIf { it.isNotEmpty() }
+      val fileBytes = file?.let { withContext(Dispatchers.IO) { it.readBytes() } }
+      val isPdf = doc.fileType.equals("pdf", true) || (file?.name?.endsWith(".pdf", true) == true)
+      val isImage = doc.fileType.equals("image", true)
+      val deferredOcr = doc.quizStatus == "queued_ocr"
+      stage("reading", 5)
+
+      // 1. Run local parsers + on-device OCR (ML Kit / Windows OCR) first before cloud multimodal APIs.
+      if (fileBytes != null) {
+        val currentPages = doc.pages
+        val needsExtraction = deferredOcr || doc.text.isBlank() ||
+          (isPdf && (
+            (currentPages.isNotEmpty() && currentPages.all { it.isBlank() }) ||
+              currentPages.any { com.example.data.docs.DocumentText.hasGarbledPdfText(it) }
+            ))
+        if (needsExtraction) {
+          val extracted = withContext(Dispatchers.Default) {
+            com.example.data.docs.DocumentText.pagesWithOcr(fileBytes, doc.fileType, selectedPages)
+          }.mapIndexed { idx, text -> if (selectedPages == null || (idx + 1) in selectedPages) text else "" }
+          if (extracted.isNotEmpty()) {
+            doc = doc.copy(text = extracted.joinToString("\u000C").take(400_000), pageCount = extracted.size, quizStatus = "reading", quizProgress = 10)
+            dao.upsertCourseDocument(doc)
+          }
         }
-      if (doc.text.isBlank() && doc.localPath.isNotBlank() && java.io.File(doc.localPath).isFile) {
-        val pages = withContext(Dispatchers.Default) { com.example.data.docs.DocumentText.pages(java.io.File(doc.localPath).readBytes(), doc.fileType) }
-        doc = doc.copy(text = pages.joinToString("\u000C").take(400_000), pageCount = pages.size, quizStatus = "reading", quizProgress = 10)
-        dao.upsertCourseDocument(doc)
       }
+
+      // 2. Tier 2: Local Ollama Vision only on truly blank or sparse visual-diagram pages (skip clean divider/title slides).
+      if (fileBytes != null && (isPdf || isImage) && ai.canReadImagesLocally()) {
+        val mutablePages = doc.pages.toMutableList()
+        val sparseIndices = when {
+          isImage -> if (mutablePages.firstOrNull().orEmpty().trim().length < 80) listOf(1) else emptyList()
+          else -> {
+            val alwaysSparse = mutableListOf<Int>()
+            val maybeDiagram = mutableListOf<Int>()
+            for ((idx, txt) in mutablePages.withIndex()) {
+              val p = idx + 1
+              if (selectedPages != null && p !in selectedPages) continue
+              val trimmedLen = txt.trim().length
+              if (trimmedLen < 25) alwaysSparse += p
+              else if (trimmedLen < 80) maybeDiagram += p
+            }
+            if (alwaysSparse.size >= 4 || maybeDiagram.isEmpty()) {
+              alwaysSparse.take(4)
+            } else {
+              val hasDiagram = when {
+                maybeDiagram.size == 1 -> if (com.example.data.docs.DocumentText.pdfPageHasDiagram(fileBytes, maybeDiagram[0])) setOf(maybeDiagram[0]) else emptySet()
+                else -> com.example.data.docs.pdfDiagramPages(fileBytes)
+              }
+              (alwaysSparse + maybeDiagram.filter { it in hasDiagram }).sorted().take(4)
+            }
+          }
+        }
+        if (sparseIndices.isNotEmpty()) {
+          stage("reading", 10)
+          val pageImages = if (isImage) mapOf(1 to fileBytes)
+          else com.example.data.docs.DocumentText.renderPagesAsImages(fileBytes, sparseIndices)
+          var updated = false
+          pageImages.forEach { (pageNum, imgBytes) ->
+            val visionText = withTimeoutOrNull(45_000L) {
+              ai.extractVisualPageWithOllama(imgBytes, "${doc.title} p.$pageNum")
+            }
+            if (!visionText.isNullOrBlank()) {
+              val idx = pageNum - 1
+              val existing = mutablePages.getOrNull(idx).orEmpty().trim()
+              val combined = if (existing.isBlank()) visionText else "$existing\n\n[Visual / Diagram Notes]\n$visionText"
+              if (idx in mutablePages.indices) mutablePages[idx] = combined
+              else if (mutablePages.isEmpty() && idx == 0) mutablePages += combined
+              updated = true
+            }
+          }
+          if (updated) {
+            doc = doc.copy(text = mutablePages.joinToString("\u000C").take(400_000), pageCount = maxOf(doc.pageCount, mutablePages.size), quizStatus = "reading", quizProgress = 12)
+            dao.upsertCourseDocument(doc)
+          }
+        }
+      }
+
       val pages = doc.pages
-      if (doc.text.isBlank() && wholePdf == null) {
+      val missed = mutableSetOf<Int>()
+      val sections = sections(pages, 9000, selectedPages)
+      val isPdfOrImage = isPdf || isImage
+      val extractedChars = sections.sumOf { it.text.trim().length }
+
+      // 3. Cloud multimodal fallback ONLY when local extraction + OCR + Ollama Vision yielded insufficient text.
+      val wholePdf = if (isPdfOrImage && extractedChars < 40 && fileBytes != null && ai.canReadPdf(fileBytes.size)) {
+        val mime = if (doc.fileType.equals("image", true)) com.example.data.connect.DriveClient.mimeFor("image").let {
+          when {
+            doc.title.lowercase().endsWith(".jpg") || doc.title.lowercase().endsWith(".jpeg") -> "image/jpeg"
+            doc.title.lowercase().endsWith(".webp") -> "image/webp"
+            else -> it
+          }
+        } else "application/pdf"
+        stage("topics", 15)
+        ai.topicsInPdf(doc.title, doc.subjectName, fileBytes, doc.pageCount, missed, selectedPages, mime) { done, total ->
+          stage("topics", 15 + 70 * done / total)
+        }?.takeIf { it.isNotEmpty() }
+      } else {
+        null
+      }
+
+      if (sections.isEmpty() && wholePdf == null) {
         stage("failed: no readable text (a scan or images only)", 0)
         return false
       }
 
-      // 1. The topics the file teaches: from the PDF itself, or part by part from its text (also
-      // the pages of the PDF no key could read).
+      // 3. The topics the file teaches: from local/OCR text sections, or any pages cloud PDF missed.
       if (wholePdf == null) stage("topics", 15)
-      val sections = sections(pages, 9000).let { all -> if (wholePdf != null) all.filter { s -> s.pages.any { it in missed } } else all }
+      val targetSections = if (wholePdf != null) sections.filter { s -> s.pages.any { it in missed } } else sections
       val byTitle = LinkedHashMap<String, MutableList<com.example.data.ai.StudyAi.FileTopic>>()
       wholePdf?.forEach { t -> byTitle.getOrPut(t.title.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()) { mutableListOf() } += t }
       val builtIn = mutableListOf<Pair<String, String>>()
@@ -998,13 +1843,13 @@ class StudyPilotRepository(
       val read = java.util.concurrent.atomic.AtomicInteger()
       val gate = kotlinx.coroutines.sync.Semaphore(3)
       val answers = kotlinx.coroutines.coroutineScope {
-        sections.map { section ->
+        targetSections.map { section ->
           async {
             gate.withPermit {
               ai.waitForCloud()
               val topics = ai.topicsInFile(doc.title, doc.subjectName, section.text)
               val why = if (topics == null) ai.lastError ?: "no AI model answered" else null
-              stage("topics", (if (wholePdf != null) 85 else 15) + (if (wholePdf != null) 10 else 80) * read.incrementAndGet() / sections.size)
+              stage("topics", (if (wholePdf != null) 85 else 15) + (if (wholePdf != null) 10 else 80) * read.incrementAndGet() / targetSections.size.coerceAtLeast(1))
               Triple(section, topics, why)
             }
           }
@@ -1051,6 +1896,14 @@ class StudyPilotRepository(
         )
         topic.copy(id = addTopic(topic))
       }
+      syncMemoryConceptsForSubject(
+        userId = userId,
+        subjectId = doc.subjectId.takeIf { it > 0L },
+        subjectName = doc.subjectName,
+        sourceTag = if (doc.source == "upload") "Study File" else doc.source.replaceFirstChar { it.uppercase() },
+        sourceTitle = doc.title,
+        items = made.map { it.title to it.descriptionNotes }
+      )
 
       courseCache = null
       // "ready", or "ready: built-in reader (why)" when no model could read (part of) the file.
@@ -1071,20 +1924,22 @@ class StudyPilotRepository(
    * Page texts joined into sections of about [size] characters, each page marked "[Page n]". Lines
    * repeated on most pages (headers, footers, author lines) are left out.
    */
-  private fun sections(pages: List<String>, size: Int): List<Section> {
+  private fun sections(pages: List<String>, size: Int, selectedPages: Set<Int>? = null): List<Section> {
     val clean = com.example.data.ai.LectureQuiz.withoutBoilerplate(pages)
     val out = mutableListOf<Section>()
     val current = StringBuilder()
     val inCurrent = mutableSetOf<Int>()
     clean.forEachIndexed { i, page ->
+      val pageNum = i + 1
+      if (selectedPages != null && pageNum !in selectedPages) return@forEachIndexed
       if (page.isBlank()) return@forEachIndexed
-      val piece = "[Page ${i + 1}]\n" + page.take(size)
+      val piece = "[Page $pageNum]\n" + page.take(size)
       if (current.length + piece.length > size && current.isNotEmpty()) {
         out += Section(current.toString(), inCurrent.toSet())
         current.clear(); inCurrent.clear()
       }
       current.append(piece).append("\n\n")
-      inCurrent += i + 1
+      inCurrent += pageNum
     }
     if (current.isNotBlank()) out += Section(current.toString(), inCurrent.toSet())
     return out.take(12) // a long book: its first dozen sections
@@ -1170,7 +2025,7 @@ class StudyPilotRepository(
       val topics = dao.getTopicsForUser(userId).first()
       for (t in topics) {
         if (t.sourceType == "IMPORTED_CHAT" && t.uploadedFileName == chatTitle) {
-          dao.deleteTopicById(t.id)
+          deleteTopic(t.id, userId)
         }
       }
     }
@@ -1552,12 +2407,17 @@ class StudyPilotRepository(
     val distractors = LocalAiEngine.distractorPool(all)
     val concepts = conceptsFor(userId, topics)
     val askedWords = history.keys.map { LocalAiEngine.keyWords(it.substringBefore("|")) }
-    for (topic in topics) {
-      currentCoroutineContext().ensureActive()
-      val saved = savedQuestions(topic, config)
-      val unasked = saved.count { LocalAiEngine.questionKey(it) !in history && !LocalAiEngine.isNearDuplicate(it.questionText, askedWords) }
-      if (unasked >= perTopic) continue
-      writeNewQuestions(topic, perTopic - unasked, config, saved, history.keys, concepts[topic.title], distractors)
+    kotlinx.coroutines.coroutineScope {
+      topics.map { topic ->
+        async {
+          currentCoroutineContext().ensureActive()
+          val saved = savedQuestions(topic, config)
+          val unasked = saved.count { LocalAiEngine.questionKey(it) !in history && !LocalAiEngine.isNearDuplicate(it.questionText, askedWords) }
+          if (unasked < perTopic) {
+            writeNewQuestions(topic, perTopic - unasked, config, saved, history.keys, concepts[topic.title], distractors)
+          }
+        }
+      }.awaitAll()
     }
   }
 

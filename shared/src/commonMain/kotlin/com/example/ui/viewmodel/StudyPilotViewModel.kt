@@ -66,7 +66,7 @@ sealed class Screen(val title: String) {
   object Login : Screen("Login & Account")
   object Dashboard : Screen("Dashboard")
   object Timetable : Screen("Timetable")
-  object MyTopics : Screen("My Topics")
+  object MyTopics : Screen("Subjects")
   object WeekendQuizzes : Screen("Weekend Quizzes")
   object ActiveQuiz : Screen("Interactive Quiz")
   object AiTutor : Screen("AI Tutor")
@@ -184,37 +184,126 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
   private val _keyStatus = MutableStateFlow<Map<CloudProvider, String>>(emptyMap())
   val keyStatus: StateFlow<Map<CloudProvider, String>> = _keyStatus.asStateFlow()
 
+  data class KeyLimitAlert(
+    val provider: CloudProvider,
+    val key: String,
+    val message: String,
+    val alternatives: List<AlternativeKey>
+  ) {
+    data class AlternativeKey(
+      val provider: CloudProvider,
+      val key: String,
+      val label: String,
+      val detail: String,
+      val available: Boolean
+    )
+  }
+
   /** A key warning to show until the student closes it (a limit reached, a key rejected). */
-  private val _keyAlert = MutableStateFlow<String?>(null)
-  val keyAlert: StateFlow<String?> = _keyAlert.asStateFlow()
+  private val _keyAlert = MutableStateFlow<KeyLimitAlert?>(null)
+  val keyAlert: StateFlow<KeyLimitAlert?> = _keyAlert.asStateFlow()
 
   fun dismissKeyAlert() { _keyAlert.value = null }
 
   /** When each (key, problem) was last announced, so a warning shows once rather than every request. */
   private val keyWarnedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+  /** Exact keys that hit daily limit or rejection, so the replacement picker can label their state. */
+  private val limitedKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-  private fun onKeyEvent(provider: CloudProvider, event: com.example.data.ai.llm.CloudClient.KeyEvent, waitMs: Long) {
-    val others = _providersWithKeys.value - provider
-    val takeOver = if (others.isEmpty()) "AI work will be slower until then (add another key in Settings > AI to keep going)."
-      else "${others.joinToString(" and ") { it.label.substringBefore(" (") }} takes over meanwhile."
+  private fun onKeyEvent(provider: CloudProvider, event: com.example.data.ai.llm.CloudClient.KeyEvent, waitMs: Long) =
+    onKeyEvent(provider, keysOf(provider).firstOrNull().orEmpty(), event, waitMs)
+
+  private fun onKeyEvent(provider: CloudProvider, apiKey: String, event: com.example.data.ai.llm.CloudClient.KeyEvent, waitMs: Long) {
+    val savedAll = CloudProvider.entries.flatMap { p -> keysOf(p).map { p to it } }
+    val sameProv = savedAll.filter { it.first == provider }
+    val keyIdx = sameProv.indexOfFirst { it.second == apiKey }
+    val keyTag = buildString {
+      append(provider.label.substringBefore(" ("))
+      if (sameProv.size > 1 && keyIdx >= 0) append(" key ${keyIdx + 1}")
+      if (apiKey.isNotBlank()) append(" (…${apiKey.takeLast(4)})")
+    }
+    val alternatives = savedAll.filterNot { it.first == provider && it.second == apiKey }.map { (p, k) ->
+      val pKeys = savedAll.filter { it.first == p }
+      val idx = pKeys.indexOfFirst { it.second == k }
+      val client = repository.ai.clientFor(k)
+      val pauseMs = client?.pausedForMs() ?: 0L
+      val blockedReason = limitedKeys[k]
+      val available = blockedReason == null && pauseMs == 0L
+      val label = buildString {
+        append(p.label.substringBefore(" ("))
+        if (pKeys.size > 1 && idx >= 0) append(" · key ${idx + 1}")
+        append(" · …${k.takeLast(4)}")
+      }
+      val detail = when {
+        blockedReason != null -> blockedReason
+        pauseMs > 0L -> "Paused (~${(pauseMs / 60_000).coerceAtLeast(1)} min)"
+        p.readsPdf -> "Ready · reads PDFs"
+        p == CloudProvider.GROQ -> "Ready · fastest"
+        else -> "Ready"
+      }
+      KeyLimitAlert.AlternativeKey(p, k, label, detail, available)
+    }
+    val hasReadyAlt = alternatives.any { it.available }
+    val takeOver = if (!hasReadyAlt) "AI work will be slower until then (add another key in Settings > AI to keep going)."
+      else "Choose which API key to use instead below, or keep Auto."
     val (status, warning) = when (event) {
-      com.example.data.ai.llm.CloudClient.KeyEvent.DAILY_LIMIT ->
+      com.example.data.ai.llm.CloudClient.KeyEvent.DAILY_LIMIT -> {
+        if (apiKey.isNotBlank()) limitedKeys[apiKey] = "Daily limit reached"
         "Free daily limit reached on its main model; it resets within a day" to
-          "${provider.label.substringBefore(" (")} API key reached its free daily limit. $takeOver"
+          "$keyTag reached its free daily limit. $takeOver"
+      }
       com.example.data.ai.llm.CloudClient.KeyEvent.PAUSED ->
         "Too many requests: paused for about ${(waitMs / 60_000).coerceAtLeast(1)} min" to
-          "${provider.label.substringBefore(" (")} API key reached its free limit for now (about ${(waitMs / 60_000).coerceAtLeast(1)} min). $takeOver"
-      com.example.data.ai.llm.CloudClient.KeyEvent.REJECTED ->
+          "$keyTag reached its free limit for now (about ${(waitMs / 60_000).coerceAtLeast(1)} min). $takeOver"
+      com.example.data.ai.llm.CloudClient.KeyEvent.REJECTED -> {
+        if (apiKey.isNotBlank()) limitedKeys[apiKey] = "Key rejected"
         "The key was rejected: it may be wrong, expired or deleted" to
-          "${provider.label.substringBefore(" (")} rejected your API key. Check it in Settings > AI."
+          "$keyTag was rejected. Check it in Settings > AI or switch to another key."
+      }
     }
     _keyStatus.value = _keyStatus.value + (provider to status)
-    val id = "${provider.name}:${event.name}"
+    val id = "${provider.name}:${apiKey.takeLast(8)}:${event.name}"
     val now = System.currentTimeMillis()
     if (now - (keyWarnedAt[id] ?: 0L) > 6 * 3_600_000L) {
       keyWarnedAt[id] = now
-      _keyAlert.value = warning
+      _keyAlert.value = KeyLimitAlert(provider, apiKey, warning, alternatives)
     }
+  }
+
+  /**
+   * Switches the active API key to [key] under [provider], promoting it to first slot so chat
+   * (and any job currently routed to [fromProvider]) uses it instead of the limited key.
+   */
+  fun switchToApiKey(provider: CloudProvider, key: String, fromProvider: CloudProvider? = _keyAlert.value?.provider) {
+    val k = key.trim()
+    if (k.isBlank()) return
+    val existing = keysOf(provider)
+    val reordered = listOf(k) + existing.filter { it != k }
+    keyPrefs.edit {
+      putString("provider", provider.name)
+      putString("key_${provider.name}", reordered.first())
+      putString("more_${provider.name}", reordered.drop(1).joinToString("\n"))
+      putLong(KEYS_UPDATED_AT, System.currentTimeMillis())
+    }
+    _cloudProvider.value = provider
+    _cloudKey.value = k
+    _cloudModel.value = keyPrefs.getString("model_${provider.name}", "") ?: ""
+    _providersWithKeys.value = _providersWithKeys.value + provider
+    if (fromProvider != null && fromProvider != provider) {
+      val updatedJobs = _jobProviders.value.toMutableMap()
+      com.example.data.ai.AiJob.entries.forEach { job ->
+        val currentTop = repository.ai.cloudsFor(job).firstOrNull()?.provider
+        if (currentTop == fromProvider || updatedJobs[job] == fromProvider) {
+          updatedJobs[job] = provider
+          aiPrefs.edit { putString("job_${job.name}", provider.name) }
+        }
+      }
+      _jobProviders.value = updatedJobs
+    }
+    applyCloudConfig()
+    _keyAlert.value = null
+    refreshActiveAi()
+    snackbar("Switched to ${provider.label.substringBefore(" (")} · …${k.takeLast(4)}")
   }
 
   // --- Adding a key: paste it, the app works out the rest ---
@@ -248,6 +337,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
     }
     _providersWithKeys.value = _providersWithKeys.value + provider
     _keyStatus.value = _keyStatus.value - provider
+    limitedKeys.remove(k)
     if (existing.isEmpty() && (provider == _cloudProvider.value || _providersWithKeys.value.size == 1)) {
       _cloudProvider.value = provider
       _cloudKey.value = k
@@ -272,6 +362,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
 
   /** Removes one saved key of [provider] from this device (and the paired one). */
   fun removeApiKey(provider: CloudProvider, key: String) {
+    limitedKeys.remove(key)
     val left = keysOf(provider) - key
     keyPrefs.edit {
       putString("key_${provider.name}", left.firstOrNull() ?: "")
@@ -297,6 +388,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
     _jobProviders.value = if (provider == null) _jobProviders.value - job else _jobProviders.value + (job to provider)
     aiPrefs.edit { putString("job_${job.name}", provider?.name ?: "") }
     applyCloudConfig()
+    refreshActiveAi()
   }
   private val _cloudModels = MutableStateFlow<List<String>>(emptyList())
   val cloudModels: StateFlow<List<String>> = _cloudModels.asStateFlow()
@@ -784,6 +876,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
     // Lets the phone-PC sync carry cloud keys (see KeyShare).
     com.example.data.sync.KeyShare.export = ::exportCloudKeys
     repository.ai.onKeyEvent = ::onKeyEvent
+    repository.ai.onClientKeyEvent = { client, event, waitMs -> onKeyEvent(client.provider, client.apiKey, event, waitMs) }
     com.example.data.sync.KeyShare.import = ::importCloudKeys
     repository.ai.quizCloudFirst = aiPrefs.getBoolean("quiz_cloud_first", true)
     viewModelScope.launch {
@@ -902,7 +995,8 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
         repository.ai.pc.baseUrl.isBlank() -> "Enter your PC's address, or tap Find."
         !status.reachable -> "Can't reach ${repository.ai.pc.baseUrl} (${status.error}). Is Ollama running with OLLAMA_HOST=0.0.0.0, and is the phone on the same Wi-Fi?"
         status.models.isEmpty() -> "Connected, but no models are installed. On the PC run: ollama pull qwen3:8b"
-        else -> "Connected. Using ${repository.ai.pc.chosenModel()}."
+        status.visionModels.isNotEmpty() -> "Connected. Using ${repository.ai.pc.chosenModel()}. Vision OCR ready (${status.visionModels.first()})."
+        else -> "Connected. Using ${repository.ai.pc.chosenModel()}. Tip: run \"ollama pull qwen2.5vl:3b\" for offline handwriting & diagram reading."
       }
       _isCheckingPc.value = false
       refreshActiveAi()
@@ -1028,6 +1122,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
   fun setCloudConfig(apiKey: String, model: String, baseUrl: String) {
     val provider = _cloudProvider.value
     _cloudKey.value = apiKey.trim()
+    limitedKeys.remove(_cloudKey.value)
     _cloudModel.value = model.trim()
     if (provider == CloudProvider.CUSTOM) _cloudBaseUrl.value = baseUrl.trim()
     keyPrefs.edit {
@@ -1150,7 +1245,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
 
   private val _loginPrefillEmail = MutableStateFlow<String?>(null)
 
-  private fun snackbar(message: String) {
+  fun snackbar(message: String) {
     viewModelScope.launch { _snackbarMessage.emit(message) }
   }
 
@@ -1423,18 +1518,22 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
 
   private val _systemInstruction = MutableStateFlow(tutorInstruction(null))
   val systemInstruction: StateFlow<String> = _systemInstruction.asStateFlow()
+  @Volatile private var hasCustomInstruction = false
 
   private val _isChatLoading = MutableStateFlow(false)
   val isChatLoading: StateFlow<Boolean> = _isChatLoading.asStateFlow()
+  private var chatJob: Job? = null
 
   fun updateSystemInstruction(instruction: String) {
+    hasCustomInstruction = instruction.isNotBlank()
     _systemInstruction.value = instruction
   }
 
   fun selectTutorSubject(subject: Subject?) {
     _selectedTutorSubject.value = subject
-    val newInstruction = tutorInstruction(subject)
-    _systemInstruction.value = newInstruction
+    if (!hasCustomInstruction) {
+      _systemInstruction.value = tutorInstruction(subject)
+    }
 
     if (_activeSessionId.value == null && _chatMessages.value.size <= 1) {
       val initialLinkTopics = com.example.data.ai.ChatHistoryAssistant.getMiniTopicsForLinkedScope(
@@ -1462,8 +1561,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
 
   fun openTutorForSubject(subjectId: Long?, prompt: String? = null) {
     val sub = subjects.value.firstOrNull { it.id == subjectId }
-    selectTutorSubject(sub)
-    _activeSessionId.value = null
+    startNewTutorChat(sub)
     _currentScreen.value = Screen.AiTutor
     if (!prompt.isNullOrBlank()) {
       sendChatMessage(prompt)
@@ -1471,8 +1569,13 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
   }
 
   fun startNewTutorChat(subject: Subject? = _selectedTutorSubject.value) {
+    chatJob?.cancel()
+    _isChatLoading.value = false
     _activeSessionId.value = null
-    selectTutorSubject(subject)
+    _selectedTutorSubject.value = subject
+    if (!hasCustomInstruction) {
+      _systemInstruction.value = tutorInstruction(subject)
+    }
     val initialLinkTopics = com.example.data.ai.ChatHistoryAssistant.getMiniTopicsForLinkedScope(
       queryOrText = "",
       groundingUrls = emptyList(),
@@ -1620,40 +1723,55 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
     _chatMessages.value = _chatMessages.value + userMessage
     val currentHistory = followUpContext(_chatMessages.value.dropLast(1), replyingTo) + userMessage
 
-    viewModelScope.launch {
+    chatJob?.cancel()
+    chatJob = viewModelScope.launch {
       _isChatLoading.value = true
       val replyId = java.util.UUID.randomUUID().toString()
       try {
         val activeSub = _selectedTutorSubject.value
-        val sessionId = _activeSessionId.value ?: repository.createTutorSession(
-          subjectId = activeSub?.id,
-          subjectName = activeSub?.name ?: "General",
-          title = trimmed.take(45).let { if (trimmed.length > 45) "$it..." else it },
-          previewSnippet = trimmed,
-          modelUsed = _activeAiLabel.value,
-          searchGroundingUsed = false,
-          userId = _currentUser.value.id
-        ).also { _activeSessionId.value = it }
-
-        repository.saveTutorMessage(sessionId = sessionId, role = "user", text = trimmed, modelName = "", searchGroundingUsed = false)
-
+        val existingSessionId = _activeSessionId.value
+        val sessionTitle = tutorSessions.value.firstOrNull { it.id == existingSessionId }?.title
+          ?: trimmed.take(45).let { if (trimmed.length > 45) "$it..." else it }
         val chatsSnapshot = importedChats.value
         val conceptsSnapshot = extractedConcepts.value
-        // With a model, answers come from it, grounded in the student's own material (RAG).
-        // Without one, the rule-based answer from imported chats is used when it covers the question.
-        val hasModel = repository.ai.backend() != null
         val collegeMode = _collegeNotes.value
-        val knowledge = if (collegeMode) {
-          runCatching {
-            val q = followUpContext(_chatMessages.value, replyingTo).takeLast(2).joinToString(" ") { it.text.take(300) } + " " + trimmed
-            repository.searchCourseMaterial(_currentUser.value.id, q, activeSub?.name, limit = 6)
-          }.getOrDefault(emptyList())
-        } else if (hasModel) {
-          runCatching {
-            val sessionTitle = repository.getTutorSessionsForUser(_currentUser.value.id).first().firstOrNull { it.id == sessionId }?.title
-            repository.searchKnowledge(_currentUser.value.id, followUpContext(_chatMessages.value, replyingTo).takeLast(4).joinToString(" ") { it.text.take(300) } + " " + trimmed, sessionTitle)
-          }.getOrDefault(emptyList())
-        } else emptyList()
+
+        // Run session creation/save, backend resolution, and RAG search concurrently off the main thread.
+        val sessionDeferred = async(Dispatchers.IO) {
+          val sid = existingSessionId ?: repository.createTutorSession(
+            subjectId = activeSub?.id,
+            subjectName = activeSub?.name ?: "General",
+            title = sessionTitle,
+            previewSnippet = trimmed,
+            modelUsed = _activeAiLabel.value,
+            searchGroundingUsed = false,
+            userId = _currentUser.value.id
+          ).also { _activeSessionId.value = it }
+          repository.saveTutorMessage(sessionId = sid, role = "user", text = trimmed, modelName = "", searchGroundingUsed = false)
+          sid
+        }
+        val backendsDeferred = async(Dispatchers.IO) {
+          repository.ai.backends(com.example.data.ai.AiTask.ANSWER)
+        }
+        val knowledgeDeferred = async(Dispatchers.Default) {
+          if (collegeMode) {
+            runCatching {
+              val q = followUpContext(_chatMessages.value, replyingTo).takeLast(2).joinToString(" ") { it.text.take(300) } + " " + trimmed
+              repository.searchCourseMaterial(_currentUser.value.id, q, activeSub?.name, limit = 6)
+            }.getOrDefault(emptyList())
+          } else {
+            runCatching {
+              val q = followUpContext(_chatMessages.value, replyingTo).takeLast(4).joinToString(" ") { it.text.take(300) } + " " + trimmed
+              repository.searchKnowledge(_currentUser.value.id, q, sessionTitle)
+            }.getOrDefault(emptyList())
+          }
+        }
+
+        val resolvedBackends = backendsDeferred.await()
+        val hasModel = resolvedBackends.isNotEmpty()
+        val knowledge = if (collegeMode || hasModel) knowledgeDeferred.await() else emptyList()
+        val sessionId = sessionDeferred.await()
+
         val linkedChatResponse = if (collegeMode) {
           // No model, or nothing in the course material: answer here instead of guessing.
           if (!hasModel || knowledge.isEmpty()) collegeNotesWithoutModel(trimmed, knowledge, activeSub?.name) else null
@@ -1667,13 +1785,14 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
           )
         }
 
-        // Show the reply as it's generated; local models can take a while to finish.
+        // Show the reply as it streams in.
         var lastPaint = 0L
+        var streamingModelLabel = resolvedBackends.firstOrNull()?.label ?: _activeAiLabel.value
         val onPartial: (String) -> Unit = { partial ->
           val now = System.currentTimeMillis()
-          if (now - lastPaint > 80) {
+          if (now - lastPaint > 35) {
             lastPaint = now
-            showReply(ChatMessage(id = replyId, role = "model", text = partial, modelName = _activeAiLabel.value))
+            showReply(ChatMessage(id = replyId, role = "model", text = partial, modelName = streamingModelLabel))
           }
         }
 
@@ -1683,16 +1802,14 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
           subjectContext = activeSub?.let { "${it.name} (${it.code})" },
           onPartial = onPartial,
           knowledge = knowledge,
-          strict = collegeMode
+          strict = collegeMode,
+          resolvedBackends = resolvedBackends,
+          onBackendSelected = { streamingModelLabel = it }
         )
 
         val (cleanText, finalTopics) = withContext(Dispatchers.Default) {
-          val (cleaned, extractedTopics) = com.example.data.ai.AcademicPedagogySynthesizer.extractAndCleanRelatedTopics(
-            rawContent = response.text,
-            fallbackQuery = trimmed
-          )
           val linkScopedTopics = com.example.data.ai.ChatHistoryAssistant.getMiniTopicsForLinkedScope(
-            queryOrText = "$trimmed $cleaned",
+            queryOrText = "$trimmed ${response.text}",
             groundingUrls = response.groundingSources.map { it.url },
             importedChats = chatsSnapshot,
             extractedConcepts = conceptsSnapshot,
@@ -1701,9 +1818,9 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
           val resolvedTopics = if (linkedChatResponse != null) {
             linkedChatResponse.relatedTopics.ifEmpty { linkScopedTopics }
           } else {
-            linkScopedTopics.ifEmpty { response.relatedTopics.ifEmpty { extractedTopics } }
+            linkScopedTopics.ifEmpty { response.relatedTopics }
           }
-          cleaned to resolvedTopics
+          response.text to resolvedTopics
         }
 
         showReply(
@@ -1765,6 +1882,8 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
   // --- Subject Actions ---
   fun addSubject(name: String, code: String, colorHex: String) {
     viewModelScope.launch {
+      val skipped = skippedCourses() - name.trim().lowercase()
+      connectPrefs.edit { putString("skipped_courses", skipped.joinToString("\n")) }
       repository.addSubject(name, code, colorHex, userId = _currentUser.value.id)
       _snackbarMessage.emit("Subject '$name' added")
     }
@@ -1903,11 +2022,14 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
       )
 
       val id = repository.addSession(newSession)
-      alarms.schedule(newSession.copy(id = id))
+      val saved = newSession.copy(id = id)
+      alarms.schedule(saved)
 
-      val minutesAway = ((targetCal.timeInMillis - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0)
+      val triggerAt = ScheduleLogic.computeSessionTriggerTimeMillis(saved)
+      val diffMs = (triggerAt - System.currentTimeMillis()).coerceAtLeast(0L)
+      val minutesAway = (diffMs / 60_000L)
       val inText = when {
-        minutesAway < 1 -> "in under a minute"
+        diffMs < 60_000L -> "in under a minute"
         minutesAway < 60 -> "in $minutesAway min"
         else -> "in ${minutesAway / 60} h ${minutesAway % 60} min"
       }
@@ -1993,21 +2115,205 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
    * with study notes, which the tutor and quizzes use. Runs on this device; progress shows on the
    * document (Notes > subject > Files, and Quizzes).
    */
-  fun uploadDocument(fileName: String, bytes: ByteArray, subjectName: String) {
+  private val activeUploadKeys = java.util.Collections.synchronizedSet(HashSet<String>())
+  private val activeScanDocIds = java.util.Collections.synchronizedSet(HashSet<Long>())
+
+  fun uploadDocument(fileName: String, bytes: ByteArray, subjectName: String, selectedPages: Set<Int>? = null) {
     viewModelScope.launch {
       val uid = _currentUser.value.id
-      val id = runCatching { repository.addUploadedDocument(uid, fileName, bytes, subjectName, platform.courseFilesDir?.let { java.io.File(it, "Uploads") }) }
-        .getOrElse { _snackbarMessage.emit(it.message ?: "Couldn't add that file"); return@launch }
-      _snackbarMessage.emit("Reading $fileName…")
-      val ok = scanWithChosenReader(uid, id)
-      _snackbarMessage.emit(if (ok) "$fileName added to ${subjectName.ifBlank { "General" }}. Make a quiz from it any time" else "Couldn't read $fileName; see its status in Notes")
+      val targetSubject = subjectName.trim().ifBlank { "General" }
+      val uploadKey = "$uid|${targetSubject.lowercase()}|$fileName|${bytes.size}"
+      val existingActive = repository.courseDocuments(uid).first().any { d ->
+        d.source == "upload" &&
+          d.subjectName.equals(targetSubject, ignoreCase = true) &&
+          d.title == fileName.take(160) &&
+          d.sizeBytes == bytes.size.toLong() &&
+          d.quizStatus in listOf("queued", "queued_ocr", "reading", "topics")
+      }
+      if (existingActive || !activeUploadKeys.add(uploadKey)) {
+        _snackbarMessage.emit("Already reading $fileName…")
+        return@launch
+      }
+      try {
+        val id = runCatching {
+          repository.addUploadedDocument(uid, fileName, bytes, targetSubject, platform.courseFilesDir?.let { java.io.File(it, "Uploads") }, selectedPages, deferOcr = true)
+        }.getOrElse {
+          _snackbarMessage.emit(it.message ?: "Couldn't add that file")
+          return@launch
+        }
+        _snackbarMessage.emit("Reading $fileName…")
+        val ok = scanWithChosenReader(uid, id, selectedPages)
+        _snackbarMessage.emit(if (ok) "$fileName added to $targetSubject. Make a quiz from it any time" else "Couldn't read $fileName; see its status in Notes")
+      } finally {
+        activeUploadKeys.remove(uploadKey)
+      }
+    }
+  }
+
+  /** Whether college timetable events are merged onto My Schedule views (Week / Day / Planner). */
+  private val _mergeCollegeTimetable = MutableStateFlow(connectPrefs.getBoolean("merge_college_timetable", true))
+  val mergeCollegeTimetable: StateFlow<Boolean> = _mergeCollegeTimetable.asStateFlow()
+
+  private val _openCollegeTab = MutableStateFlow(false)
+  val openCollegeTab: StateFlow<Boolean> = _openCollegeTab.asStateFlow()
+
+  fun openCollegeTimetable() {
+    _openCollegeTab.value = true
+    navigateTo(Screen.Timetable)
+  }
+
+  fun consumeOpenCollegeTab() {
+    _openCollegeTab.value = false
+  }
+
+  fun setMergeCollegeTimetable(merge: Boolean) {
+    _mergeCollegeTimetable.value = merge
+    connectPrefs.edit { putBoolean("merge_college_timetable", merge) }
+  }
+
+  /** Automatically filters a batch/folder of files into Important (study) vs Unimportant (skipped) and sorts them into subjects. */
+  fun autoImportDocuments(files: List<com.example.platform.PlatformActions.PickedFile>, hintSubject: String? = null) {
+    if (files.isEmpty()) return
+    viewModelScope.launch {
+      val uid = _currentUser.value.id
+      val res = runCatching {
+        repository.autoImportDocuments(
+          userId = uid,
+          files = files,
+          saveDir = platform.courseFilesDir?.let { java.io.File(it, "Uploads") },
+          hintSubject = hintSubject
+        )
+      }.getOrElse {
+        _snackbarMessage.emit(it.message ?: "Couldn't auto-sort selected files")
+        return@launch
+      }
+      val summary = buildString {
+        if (res.importantCount > 0) append("${res.importantCount} study ${if (res.importantCount == 1) "file" else "files"} sorted & scanning")
+        if (res.unimportantCount > 0) {
+          if (isNotEmpty()) append(" · ")
+          append("${res.unimportantCount} unimportant skipped (not scanned)")
+        }
+        if (isEmpty()) append("Selected files were already imported or unsupported")
+      }
+      _snackbarMessage.emit(summary)
+      for (id in res.importantIds) {
+        scanWithChosenReader(uid, id)
+      }
+    }
+  }
+
+  /** Transfers a skipped Unimportant file to Important and scans it into study topics. */
+  fun moveDocumentToImportant(doc: com.example.data.model.CourseDocument) {
+    viewModelScope.launch {
+      val uid = _currentUser.value.id
+      repository.moveDocumentToImportant(doc.id)
+      _snackbarMessage.emit("${doc.title} moved to Important · scanning now")
+      if (doc.localPath.isNotBlank() && java.io.File(doc.localPath).isFile) {
+        scanWithChosenReader(uid, doc.id)
+      }
+    }
+  }
+
+  /** Moves a file to Unimportant so it will not be scanned or included in quizzes. */
+  fun moveDocumentToUnimportant(doc: com.example.data.model.CourseDocument) {
+    viewModelScope.launch {
+      repository.moveDocumentToUnimportant(doc.id)
+      _snackbarMessage.emit("${doc.title} moved to Unimportant (scanning skipped)")
+    }
+  }
+
+  /** Permanently deletes these Unimportant files (the ones listed where the student pressed Delete all). */
+  fun deleteAllUnimportantDocuments(docs: List<com.example.data.model.CourseDocument>) {
+    val ids = docs.filter { !it.isImportant }.mapTo(HashSet()) { it.id }
+    if (ids.isEmpty()) return
+    viewModelScope.launch {
+      val deleted = repository.deleteUnimportantDocuments(_currentUser.value.id, ids)
+      _snackbarMessage.emit(if (deleted == 0) "No unimportant files to delete" else "Deleted $deleted unimportant ${if (deleted == 1) "file" else "files"}")
+    }
+  }
+
+  private var lastCollegeAutoRefreshAt = 0L
+
+  /** Automatically refreshes Canvas / Classroom / Moodle / calendar feeds when opening College Timetable preview. */
+  fun refreshCollegeTimetableIfConnected(force: Boolean = false) {
+    val c = _connections.value
+    if (!connectsHere || !(c.hasAny || c.classroomEnabled) || c.busy) return
+    val now = System.currentTimeMillis()
+    if (!force && now - lastCollegeAutoRefreshAt < 60_000L && now - c.lastImportAt < 60_000L) return
+    lastCollegeAutoRefreshAt = now
+    importConnections(quiet = true)
+  }
+
+  /** Parses one or multiple uploaded timetable files into the College Timetable. */
+  fun uploadTimetableDocuments(files: List<com.example.platform.PlatformActions.PickedFile>) {
+    if (files.isEmpty()) return
+    viewModelScope.launch {
+      val uid = _currentUser.value.id
+      val res = runCatching {
+        repository.importTimetableDocuments(uid, files, com.example.ui.orbit.todayDate())
+      }.getOrElse {
+        _snackbarMessage.emit(it.message ?: "Couldn't read timetable files")
+        return@launch
+      }
+      _snackbarMessage.emit(formatTimetableImportMessage(res, files.map { it.name }))
+    }
+  }
+
+  /** Parses pasted timetable text (CSV, TSV, ICS, HTML, or text) into the College Timetable. */
+  fun uploadTimetableText(rawText: String, sourceName: String = "Pasted_Timetable") {
+    if (rawText.isBlank()) return
+    viewModelScope.launch {
+      val uid = _currentUser.value.id
+      val res = runCatching {
+        repository.importTimetableText(uid, rawText, sourceName, com.example.ui.orbit.todayDate())
+      }.getOrElse {
+        _snackbarMessage.emit(it.message ?: "Couldn't read pasted timetable")
+        return@launch
+      }
+      _snackbarMessage.emit(formatTimetableImportMessage(res, listOf(sourceName)))
+    }
+  }
+
+  private fun formatTimetableImportMessage(
+    res: com.example.data.repository.StudyPilotRepository.TimetableUploadResult,
+    attemptedNames: List<String>
+  ): String = buildString {
+    if (res.sessionsAdded > 0 || res.sessionsUpdated > 0) {
+      val parts = listOfNotNull(
+        res.sessionsAdded.takeIf { it > 0 }?.let { "$it added" },
+        res.sessionsUpdated.takeIf { it > 0 }?.let { "$it updated" },
+        res.tasksAdded.takeIf { it > 0 }?.let { "$it exams/due dates" }
+      )
+      append("Updated College Timetable from ${res.filesProcessed} ${if (res.filesProcessed == 1) "file" else "files"}: ${parts.joinToString(", ")}")
+    } else if (res.filesProcessed > 0) {
+      append("Timetable is already up to date")
+    } else {
+      val label = attemptedNames.firstOrNull()?.take(36)
+      append(
+        if (attemptedNames.size == 1 && !label.isNullOrBlank()) "No timetable dates found in $label"
+        else "No new timetable dates found in selected ${if (attemptedNames.size == 1) "file" else "files"}"
+      )
+    }
+  }
+
+  /** Schedules personal study blocks in open gaps across [dates] around college classes, exams, and holidays. */
+  fun planStudyAroundCollege(dates: List<String>) {
+    if (dates.isEmpty()) return
+    viewModelScope.launch {
+      val (added, holidaysSkipped) = repository.planStudyAroundCollege(_currentUser.value.id, dates)
+      val msg = buildString {
+        append(if (added > 0) "Planned $added study ${if (added == 1) "session" else "sessions"} around college events" else "No free slots needed planning")
+        if (holidaysSkipped > 0) append(" ($holidaysSkipped holiday skipped)")
+      }
+      _snackbarMessage.emit(msg)
     }
   }
 
   /** Reads a document again (after a failure, or to use a better AI). */
   fun rescanDocument(doc: com.example.data.model.CourseDocument) {
     viewModelScope.launch {
-      repository.setUseForStudy(listOf(doc.id), true)
+      if (!doc.isImportant) repository.moveDocumentToImportant(doc.id)
+      else repository.setUseForStudy(listOf(doc.id), true)
       scanWithChosenReader(_currentUser.value.id, doc.id)
     }
   }
@@ -2020,11 +2326,17 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
   }
 
   /** Reads a document into topics with the API keys best suited to it (see StudyAi.cloudsFor). */
-  private suspend fun scanWithChosenReader(uid: String, id: Long): Boolean =
-    repository.scanDocument(uid, id).also { ok ->
-      // Its subject gets questions ready for a quiz straight away.
-      if (ok) repository.document(id)?.let { topUpReserve(setOf(it.subjectId)) }
+  private suspend fun scanWithChosenReader(uid: String, id: Long, selectedPages: Set<Int>? = null): Boolean {
+    if (!activeScanDocIds.add(id)) return false
+    return try {
+      repository.scanDocument(uid, id, selectedPages).also { ok ->
+        // Its subject gets questions ready for a quiz straight away.
+        if (ok) repository.document(id)?.let { topUpReserve(setOf(it.subjectId)) }
+      }
+    } finally {
+      activeScanDocIds.remove(id)
     }
+  }
 
   // --- A reserve of questions per subject, so quizzes start at once ---
 
@@ -2049,7 +2361,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
   private suspend fun resumeUnfinishedReads() {
     val uid = _currentUser.value.id
     val unfinished = runCatching { repository.courseDocuments(uid).first() }.getOrDefault(emptyList())
-      .filter { it.quizStatus in listOf("queued", "reading", "topics") && it.localPath.isNotBlank() && java.io.File(it.localPath).isFile }
+      .filter { it.isImportant && it.quizStatus in listOf("queued", "queued_ocr", "reading", "topics") && it.localPath.isNotBlank() && java.io.File(it.localPath).isFile }
     for (doc in unfinished) runCatching { scanWithChosenReader(uid, doc.id) }
   }
 
@@ -2262,30 +2574,42 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
       val now = System.currentTimeMillis()
       for (url in _connections.value.calendarFeeds) {
         results[feedLabel(url)] = runCatching {
-          val text = com.example.data.connect.LmsHttp.get(url)
-          if (!text.contains("BEGIN:VCALENDAR")) throw com.example.data.connect.LmsException("That link isn't a calendar feed (.ics).")
-          val events = com.example.data.connect.Ical.parse(text, now - 7 * 86_400_000L, now + 120 * 86_400_000L)
-          repository.importCalendar(uid, url, events, today).toString()
+          val candidateUrl = if (url.contains("timeedit", ignoreCase = true) && url.endsWith(".html", ignoreCase = true)) {
+            url.dropLast(5) + ".ics"
+          } else url
+          val text = runCatching { com.example.data.connect.LmsHttp.get(candidateUrl) }
+            .getOrElse { if (candidateUrl != url) com.example.data.connect.LmsHttp.get(url) else throw it }
+          if (text.contains("BEGIN:VCALENDAR")) {
+            val events = com.example.data.connect.Ical.parse(text, now - 150 * 86_400_000L, now + 240 * 86_400_000L)
+            repository.importCalendar(uid, url, events, today).toString()
+          } else {
+            val up = repository.importTimetableText(uid, text, feedLabel(url), today)
+            if (up.filesProcessed > 0) "${up.sessionsAdded} added, ${up.sessionsUpdated} updated"
+            else throw com.example.data.connect.LmsException("That link isn't a calendar feed (.ics) or timetable table.")
+          }
         }.getOrElse { "Couldn't import: ${it.message}" }
       }
+      val lmsFilesDir = platform.courseFilesDir?.let { java.io.File(it, "LmsFiles") }
       val lms = listOfNotNull(
         connectPrefs.getString("canvas_token", null)?.takeIf { it.isNotBlank() }?.let { com.example.data.connect.CanvasSource(connectPrefs.getString("canvas_url", "").orEmpty(), it) },
         connectPrefs.getString("moodle_token", null)?.takeIf { it.isNotBlank() }?.let { com.example.data.connect.MoodleSource(connectPrefs.getString("moodle_url", "").orEmpty(), it) }
       )
       for (source in lms) {
-        results[source.label] = runCatching { repository.importCourses(uid, source.courses(), today, skippedCourses()).toString() }
-          .getOrElse { "Couldn't import: ${it.message}" }
+        results[source.label] = runCatching {
+          repository.importCourses(uid, source.courses(), today, skippedCourses(), saveDir = lmsFilesDir, sourceLabel = source.label).toString()
+        }.getOrElse { "Couldn't import: ${it.message}" }
       }
       val google = platform.google
       if (google != null && google.email != null && connectPrefs.getBoolean("classroom_enabled", false)) {
         results["Google Classroom"] = runCatching {
-          repository.importCourses(uid, com.example.data.connect.ClassroomSource(google.accessToken()).courses(), today, skippedCourses()).toString()
+          repository.importCourses(uid, com.example.data.connect.ClassroomSource(google.accessToken()).courses(), today, skippedCourses(), saveDir = lmsFilesDir, sourceLabel = "Classroom").toString()
         }.getOrElse { "Couldn't import: ${it.message}" }
       }
       connectPrefs.edit { putLong("last_import_at", now) }
       _connections.value = _connections.value.copy(busy = false, results = results, lastImportAt = now)
       if (_storageMode.value == "drive") backupToDrive(quiet = true)
       if (!quiet) _snackbarMessage.emit(if (results.values.any { it.startsWith("Couldn't") }) "Import finished with problems; see Settings > Connections" else "Imported from your connected services")
+      viewModelScope.launch { resumeUnfinishedReads() }
     }
   }
 
@@ -2857,7 +3181,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
 
     _activeQuizState.value = ActiveQuizState(
       isActive = true,
-      title = "Retry Mistakes: ${current.title}",
+      title = if (current.title.startsWith("Retry Mistakes:")) current.title else "Retry Mistakes: ${current.title}",
       questions = incorrectQuestions,
       currentIndex = 0,
       userAnswers = emptyMap(),
@@ -3307,6 +3631,26 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
       }
     }
   }
+
+  private val _previewDoc = kotlinx.coroutines.flow.MutableStateFlow<com.example.data.model.CourseDocument?>(null)
+  val previewDoc: StateFlow<com.example.data.model.CourseDocument?> = _previewDoc.asStateFlow()
+
+  private val _previewMinimized = kotlinx.coroutines.flow.MutableStateFlow(false)
+  val previewMinimized: StateFlow<Boolean> = _previewMinimized.asStateFlow()
+
+  private val _previewPage = kotlinx.coroutines.flow.MutableStateFlow(1)
+  val previewPage: StateFlow<Int> = _previewPage.asStateFlow()
+
+  fun openPreview(doc: com.example.data.model.CourseDocument) {
+    if (_previewDoc.value?.id != doc.id) _previewPage.value = 1
+    _previewDoc.value = doc
+    _previewMinimized.value = false
+  }
+
+  fun minimizePreview() { _previewMinimized.value = true }
+  fun restorePreview() { _previewMinimized.value = false }
+  fun closePreview() { _previewDoc.value = null; _previewMinimized.value = false }
+  fun setPreviewPage(page: Int) { _previewPage.value = page }
 
   private fun plural(count: Int, noun: String) = if (count == 1) "1 $noun" else "$count ${noun}s"
 }

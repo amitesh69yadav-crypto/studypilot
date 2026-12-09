@@ -1,6 +1,7 @@
 [versions]
 pdfbox = "3.0.3"
 pdfboxAndroid = "2.0.27.0"
+mlkitTextRecognition = "16.0.1"
 playServicesAuth = "21.3.0"
 agp = "9.1.1"
 coreKtx = "1.18.0"
@@ -54,6 +55,7 @@ ktor = "3.6.2"
 [libraries]
 pdfbox = { group = "org.apache.pdfbox", name = "pdfbox", version.ref = "pdfbox" }
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
+mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
 play-services-auth = { group = "com.google.android.gms", name = "play-services-auth", version.ref = "playServicesAuth" }
 cmp-runtime = { group = "org.jetbrains.compose.runtime", name = "runtime", version.ref = "composeMultiplatform" }
 cmp-foundation = { group = "org.jetbrains.compose.foundation", name = "foundation", version.ref = "composeMultiplatform" }

@@ -192,7 +192,7 @@ fun DashboardScreen(
       WhatShouldIDoNowCard(
         status = scheduleStatus,
         onPlanScheduleClick = { onNavigate(Screen.Timetable) },
-        onEditSessionClick = { onNavigate(Screen.Timetable) },
+        onEditSessionClick = { editingSession = it },
         onMarkSessionDone = { session ->
           val next = if (session.status == "COMPLETED") "SCHEDULED" else "COMPLETED"
           viewModel.updateSessionStatus(session, next)
@@ -394,7 +394,28 @@ fun DashboardScreen(
         onActionClick = { onNavigate(Screen.Timetable) }
       )
 
-      if (sessions.isEmpty()) {
+      val todayItems = remember(sessions) {
+        com.example.ui.orbit.blocksOn(sessions, com.example.ui.orbit.todayDate()).map { it.session }
+      }
+      val todayHolidays = remember(sessions) {
+        com.example.ui.orbit.holidaysOn(sessions, com.example.ui.orbit.todayDate())
+      }
+      if (todayHolidays.isNotEmpty()) {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = AmberAccent.copy(alpha = 0.14f),
+          border = androidx.compose.foundation.BorderStroke(1.dp, AmberAccent.copy(alpha = 0.4f)),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+          Text(
+            "Holiday today: ${todayHolidays.joinToString(", ") { it.topic }}",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = AmberAccent,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+          )
+        }
+      }
+      if (todayItems.isEmpty()) {
         Card(
           modifier = Modifier
             .fillMaxWidth()
@@ -417,7 +438,7 @@ fun DashboardScreen(
           modifier = Modifier.padding(horizontal = 16.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-          sessions.take(3).forEach { session ->
+          todayItems.take(3).forEach { session ->
             SessionItemRow(session = session, onOpen = { editingSession = session }, onToggleStatus = {
               val next = if (session.status == "COMPLETED") "SCHEDULED" else "COMPLETED"
               viewModel.updateSessionStatus(session, next)
@@ -489,7 +510,7 @@ fun DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
       ) {
         pendingTasks.take(2).forEach { task ->
-          DashboardTaskRow(task = task)
+          DashboardTaskRow(task = task, onClick = { onNavigate(Screen.Tasks) })
         }
       }
     }
@@ -516,6 +537,13 @@ fun DashboardScreen(
           title = "Today's orbit"
         )
         todaySessions()
+        DashboardCollegeCard(
+          viewModel = viewModel,
+          sessions = sessions,
+          tasks = tasks,
+          onOpenCollegeTimetable = { viewModel.openCollegeTimetable() },
+          onOpenConnections = { onNavigate(Screen.Settings) }
+        )
         recentTopics()
       }
       Column(
@@ -551,6 +579,15 @@ fun DashboardScreen(
       item { quickActions() }
       item { hub() }
       item { stats() }
+      item {
+        DashboardCollegeCard(
+          viewModel = viewModel,
+          sessions = sessions,
+          tasks = tasks,
+          onOpenCollegeTimetable = { viewModel.openCollegeTimetable() },
+          onOpenConnections = { onNavigate(Screen.Settings) }
+        )
+      }
       item { todaySessions() }
       item { recentTopics() }
       if (pendingTasks.isNotEmpty()) item { deadlines() }
@@ -707,8 +744,9 @@ private fun RecentTopicRow(topic: StudyTopic, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DashboardTaskRow(task: StudyTask) {
-  Surface(
+private fun DashboardTaskRow(task: StudyTask, onClick: () -> Unit) {
+  com.example.ui.theme.ClickableSurface(
+    onClick = onClick,
     modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(12.dp),
     color = MaterialTheme.colorScheme.surface,

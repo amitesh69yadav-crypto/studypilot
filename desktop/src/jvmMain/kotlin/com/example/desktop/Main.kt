@@ -5,9 +5,6 @@ import com.example.ui.theme.LocalIsDesktop
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,7 +55,16 @@ fun main() {
     val trayState = rememberTrayState()
     val logo = painterResource(Res.drawable.studypilot_logo)
 
-    Tray(icon = logo, state = trayState, tooltip = "StudyPilot", onAction = { windowState.isMinimized = false })
+    Tray(
+      icon = logo,
+      state = trayState,
+      tooltip = "StudyPilot",
+      onAction = { windowState.isMinimized = false },
+      menu = {
+        Item("Open StudyPilot", onClick = { windowState.isMinimized = false })
+        Item("Quit", onClick = { server?.stop(500, 1000); exitApplication() })
+      }
+    )
 
     Window(
       onCloseRequest = {
@@ -85,8 +91,7 @@ fun main() {
         "light" -> false
         else -> isSystemInDarkTheme()
       }
-      val snackbar = remember { SnackbarHostState() }
-      LaunchedEffect(Unit) { actions.messages.collect { snackbar.showSnackbar(it) } }
+      LaunchedEffect(Unit) { actions.messages.collect { viewModel.snackbar(it) } }
 
       // The painted backdrop: one for light mode, one for dark, both remembered.
       val uiPrefs = remember { platform.prefs("studypilot_ui_prefs") }
@@ -109,7 +114,6 @@ fun main() {
           Box(Modifier.fillMaxSize()) {
             MeshBackground(backdrop)
             StudyPilotApp(viewModel = viewModel)
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
           }
         }
       }

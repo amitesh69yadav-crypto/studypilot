@@ -2,7 +2,11 @@ package com.example.ui.screens
 
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.widthIn
+import com.example.platform.LocalPlatformActions
 import com.example.platform.PlatformBackHandler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SegmentedButton
@@ -103,6 +107,7 @@ fun TopicsScreen(
   var showAllTopics by remember { mutableStateOf(false) }
   var openSubjectId by remember { mutableStateOf<Long?>(null) }
   var showAddSubjectDialog by remember { mutableStateOf(false) }
+  var pendingDeleteSubject by remember { mutableStateOf<SubjectGroup?>(null) }
 
   var showAddDialog by remember { mutableStateOf(showAddDialogOnInit) }
   var detailTopic by remember { mutableStateOf<StudyTopic?>(null) }
@@ -169,15 +174,32 @@ fun TopicsScreen(
             quizBusy = isAiLoading,
             onBack = { openSubjectId = null },
             onQuiz = { viewModel.startSubjectQuiz(openGroup.id, openGroup.name) },
-            onAddTopic = { showAddDialog = true }
+            onAddTopic = { showAddDialog = true },
+            onDelete = if (openGroup.id != SubjectGroup.GENERAL_ID) {
+              { pendingDeleteSubject = openGroup }
+            } else null,
+            uploadButton = {
+              UploadDocumentButton(
+                viewModel = viewModel,
+                presetSubject = if (openGroup.id == SubjectGroup.GENERAL_ID) "General" else openGroup.name,
+                outlined = true,
+                modifier = Modifier.heightIn(min = 48.dp)
+              )
+            }
           )
           if (openGroup.topics.isEmpty()) {
             EmptyState(
               icon = Icons.Default.Book,
               title = "No topics in ${openGroup.name} yet",
-              description = "Add what you covered in this course, or move topics here from their details.",
+              description = "Upload slides or PDFs, or add what you covered in this course.",
               actionButton = {
-                Button(onClick = { showAddDialog = true }, shape = RoundedCornerShape(12.dp)) { Text("Add topic") }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  UploadDocumentButton(
+                    viewModel = viewModel,
+                    presetSubject = if (openGroup.id == SubjectGroup.GENERAL_ID) "General" else openGroup.name
+                  )
+                  OutlinedButton(onClick = { showAddDialog = true }, shape = RoundedCornerShape(12.dp)) { Text("Add topic") }
+                }
               }
             )
           } else {
@@ -196,6 +218,7 @@ fun TopicsScreen(
           quizBusy = isAiLoading,
           onOpen = { openSubjectId = it.id },
           onQuiz = { viewModel.startSubjectQuiz(it.id, it.name) },
+          onDeleteSubject = { pendingDeleteSubject = it },
           onAddSubject = { showAddSubjectDialog = true }
         )
         else -> {
@@ -219,31 +242,32 @@ fun TopicsScreen(
             singleLine = true
           )
 
-          // Smooth horizontal scrolling Subject Filter Chips
-          LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          // Subject Filter Dropdown (replaces overflowing horizontal chips)
+          val primaryColor = MaterialTheme.colorScheme.primary
+          val subjectFilterOptions = remember(subjects, primaryColor) {
+            listOf(com.example.ui.components.DropdownOption<Long?>(value = null, label = "All subjects")) +
+              subjects.map { sub ->
+                com.example.ui.components.DropdownOption<Long?>(
+                  value = sub.id,
+                  label = com.example.ui.components.formatSubjectLabel(sub.name, sub.code),
+                  dotColor = com.example.platform.parseHexColor(sub.colorHex) ?: primaryColor
+                )
+              }
+          }
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 4.dp),
+            contentAlignment = Alignment.CenterStart
           ) {
-            item {
-              FilterChip(
-                selected = selectedSubjectFilter == null,
-                onClick = { selectedSubjectFilter = null },
-                label = { Text("All (${topics.size})") },
-                shape = RoundedCornerShape(10.dp)
-              )
-            }
-            items(subjects, key = { it.id }) { sub ->
-              val count = topics.count { it.subjectId == sub.id }
-              FilterChip(
-                selected = selectedSubjectFilter == sub.id,
-                onClick = {
-                  selectedSubjectFilter = if (selectedSubjectFilter == sub.id) null else sub.id
-                },
-                label = { Text("${sub.code} ($count)") },
-                shape = RoundedCornerShape(10.dp)
-              )
-            }
+            com.example.ui.components.FilterDropdownMenu(
+              options = subjectFilterOptions,
+              selectedValue = selectedSubjectFilter,
+              onSelect = { selectedSubjectFilter = it },
+              placeholder = "All subjects",
+              isActive = selectedSubjectFilter != null,
+              contentDescription = "Filter topics by subject"
+            )
           }
 
           Spacer(modifier = Modifier.height(8.dp))
@@ -277,6 +301,42 @@ fun TopicsScreen(
           }
         }
       }
+    }
+  }
+
+  // Delete Subject confirmation dialog
+  pendingDeleteSubject?.let { grp ->
+    val targetSubject = subjects.firstOrNull { it.id == grp.id }
+    if (targetSubject == null) {
+      pendingDeleteSubject = null
+    } else {
+      AlertDialog(
+        onDismissRequest = { pendingDeleteSubject = null },
+        title = { Text("Delete ${targetSubject.name}?", fontWeight = FontWeight.Bold) },
+        text = {
+          Text(
+            "This removes ${targetSubject.name} and its uploaded course files. Your own topics and notes stay under General.",
+            style = MaterialTheme.typography.bodyMedium
+          )
+        },
+        confirmButton = {
+          Button(
+            onClick = {
+              viewModel.deleteSubject(targetSubject)
+              if (openSubjectId == targetSubject.id) openSubjectId = null
+              pendingDeleteSubject = null
+            },
+            colors = ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.error,
+              contentColor = MaterialTheme.colorScheme.onError
+            ),
+            shape = RoundedCornerShape(10.dp)
+          ) { Text("Delete") }
+        },
+        dismissButton = {
+          TextButton(onClick = { pendingDeleteSubject = null }) { Text("Cancel") }
+        }
+      )
     }
   }
 
@@ -429,7 +489,11 @@ fun AddTopicDialog(
   var pastedNotes by remember { mutableStateOf("") }
   var uploadedFileName by remember { mutableStateOf<String?>(null) }
   var uploadedFileContent by remember { mutableStateOf("") }
+  var uploadError by remember { mutableStateOf<String?>(null) }
+  var readingUpload by remember { mutableStateOf(false) }
   var generateQuestionsImmediate by remember { mutableStateOf(true) }
+  val actions = LocalPlatformActions.current
+  val scope = androidx.compose.runtime.rememberCoroutineScope()
 
   var expandedDropdown by remember { mutableStateOf(false) }
 
@@ -441,27 +505,23 @@ fun AddTopicDialog(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
       ) {
-        // 3 Input Methods Tabs
+        val visibleTabs = if (actions.pickDocument != null) {
+          listOf(0 to "Manual", 1 to "Upload", 2 to "Paste")
+        } else {
+          listOf(0 to "Manual", 2 to "Paste")
+        }
         TabRow(
-          selectedTabIndex = selectedTab,
+          selectedTabIndex = visibleTabs.indexOfFirst { it.first == selectedTab }.coerceAtLeast(0),
           containerColor = MaterialTheme.colorScheme.surfaceVariant,
           contentColor = MaterialTheme.colorScheme.primary
         ) {
-          Tab(
-            selected = selectedTab == 0,
-            onClick = { selectedTab = 0 },
-            text = { Text("Manual", fontSize = 12.sp, fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal) }
-          )
-          Tab(
-            selected = selectedTab == 1,
-            onClick = { selectedTab = 1 },
-            text = { Text("Upload", fontSize = 12.sp, fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal) }
-          )
-          Tab(
-            selected = selectedTab == 2,
-            onClick = { selectedTab = 2 },
-            text = { Text("Paste", fontSize = 12.sp, fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Normal) }
-          )
+          visibleTabs.forEach { (tabId, label) ->
+            Tab(
+              selected = selectedTab == tabId,
+              onClick = { selectedTab = tabId },
+              text = { Text(label, fontSize = 12.sp, fontWeight = if (selectedTab == tabId) FontWeight.Bold else FontWeight.Normal) }
+            )
+          }
         }
 
         // Subject selector
@@ -536,18 +596,67 @@ fun AddTopicDialog(
               Icon(Icons.Default.UploadFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
               Spacer(modifier = Modifier.height(4.dp))
               Text(
-                text = uploadedFileName ?: "Attach slides or lecture PDF",
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                text = uploadedFileName ?: "Attach PDF, PowerPoint (.pptx) or Word (.docx)",
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
               )
+              uploadError?.let { err ->
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+              }
               Spacer(modifier = Modifier.height(8.dp))
-              Button(
-                onClick = {
-                  uploadedFileName = "lecture_${title.ifBlank { "notes" }}.pdf"
-                  uploadedFileContent = "Key definitions and theorem slides on $title with theoretical proofs, algorithms, and application problems."
-                },
-                shape = RoundedCornerShape(10.dp)
-              ) {
-                Text(if (uploadedFileName == null) "Select Study Material" else "File Attached")
+              val pick = actions.pickDocument
+              if (pick != null) {
+                Button(
+                  enabled = !readingUpload,
+                  onClick = {
+                    scope.launch {
+                      uploadError = null
+                      readingUpload = true
+                      try {
+                        val picked = runCatching { pick.invoke() }.getOrElse {
+                          uploadError = it.message ?: "Couldn't read that file"
+                          return@launch
+                        } ?: return@launch
+                        val docType = com.example.data.docs.DocumentText.typeOf(picked.name)
+                        if (docType == null) {
+                          uploadError = "Only PDF, PowerPoint (.pptx), Word (.docx), Excel (.xlsx), or images are supported."
+                          return@launch
+                        }
+                        val extracted = withContext(Dispatchers.Default) {
+                          val fast = com.example.data.docs.DocumentText.pages(picked.bytes, docType).joinToString("\n\n").trim()
+                          if (fast.isNotBlank()) fast
+                          else com.example.data.docs.DocumentText.pagesWithOcr(picked.bytes, docType).joinToString("\n\n").trim()
+                        }
+                        if (extracted.isBlank()) {
+                          uploadError = "No selectable text found (use Upload document inside the subject or Notes to scan visual/image PDFs)."
+                          return@launch
+                        }
+                        uploadedFileName = picked.name
+                        uploadedFileContent = extracted.take(15_000)
+                        if (title.isBlank()) title = picked.name.substringBeforeLast('.')
+                      } finally {
+                        readingUpload = false
+                      }
+                    }
+                  },
+                  shape = RoundedCornerShape(10.dp)
+                ) {
+                  if (readingUpload) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Reading…")
+                  } else {
+                    Text(if (uploadedFileName == null) "Choose File" else "Change File")
+                  }
+                }
+              } else {
+                Text(
+                  "File picker unavailable on this platform. Use the Paste tab instead.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
               }
             }
           }

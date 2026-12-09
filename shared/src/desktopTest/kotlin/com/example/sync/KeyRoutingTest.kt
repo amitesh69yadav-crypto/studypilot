@@ -310,6 +310,7 @@ class KeyRoutingTest {
       start()
     }
     try {
+      val clientEvents = mutableListOf<String>()
       val ai = StudyAi(null).also {
         it.source = AiSource.CLOUD
         it.cloud.provider = CloudProvider.CUSTOM
@@ -317,15 +318,18 @@ class KeyRoutingTest {
         it.cloud.model = "m"
         it.cloud.apiKey = "old"
         it.onKeyEvent = { p, e, _ -> events += "$p:$e" }
+        it.onClientKeyEvent = { c, e, _ -> clientEvents += "${c.apiKey}:$e" }
       }
       assertEquals(null, ai.prompt("q"))
       assertEquals(listOf("CUSTOM:DAILY_LIMIT"), events)
+      assertEquals(listOf("old:DAILY_LIMIT"), clientEvents)
       // The student puts in a new key: the model the old one used up is tried again.
       ai.cloud.apiKey = "new"
       assertEquals("ok", ai.prompt("q"))
       ai.cloud.apiKey = "wrong"
       ai.prompt("q")
       assertEquals("CUSTOM:REJECTED", events.last())
+      assertEquals("wrong:REJECTED", clientEvents.last())
     } finally {
       server.stop(0)
     }

@@ -4,6 +4,7 @@ import com.example.platform.parseHexColor
 import com.example.platform.LocalPlatformActions
 import com.example.platform.PlatformBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
@@ -53,6 +55,8 @@ import androidx.compose.material3.ButtonDefaults
 import com.example.ui.theme.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import com.example.ui.theme.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -124,20 +128,36 @@ fun AiTutorScreen(
   val subjects by viewModel.subjects.collectAsState()
   val importedChats by viewModel.importedChats.collectAsState()
   val extractedConcepts by viewModel.extractedConcepts.collectAsState()
+  val topics by viewModel.topics.collectAsState()
+  val courseDocs by viewModel.courseDocuments.collectAsState()
   val selectedSubject by viewModel.selectedTutorSubject.collectAsState()
   val tutorSessions by viewModel.tutorSessions.collectAsState()
   val activeSessionId by viewModel.activeSessionId.collectAsState()
 
+  fun matchesScope(subjectId: Long?, subjectName: String): Boolean {
+    val sel = selectedSubject ?: return true
+    return subjectId == sel.id || subjectName.equals(sel.name, ignoreCase = true)
+  }
+
   val linkedChatsCountForScope = remember(importedChats, selectedSubject) {
-    val linked = importedChats.filter { it.sourceUrl.isNotBlank() }
-    if (selectedSubject == null) {
-      linked.size
-    } else {
-      linked.count {
-        it.subjectId == selectedSubject?.id ||
-          it.subjectName.equals(selectedSubject?.name, ignoreCase = true)
-      }
-    }
+    importedChats.count { matchesScope(it.subjectId, it.subjectName) }
+  }
+  val studyDocsCountForScope = remember(courseDocs, selectedSubject) {
+    courseDocs.count { it.isImportant && it.useForStudy && matchesScope(it.subjectId, it.subjectName) }
+  }
+  val topicsCountForScope = remember(topics, selectedSubject) {
+    topics.count { matchesScope(it.subjectId, it.subjectName) }
+  }
+  val memoryCountForScope = remember(extractedConcepts, selectedSubject) {
+    extractedConcepts.count { matchesScope(it.subjectId, it.subjectName) }
+  }
+  val scopeContextSummary = remember(studyDocsCountForScope, topicsCountForScope, memoryCountForScope, linkedChatsCountForScope) {
+    listOfNotNull(
+      studyDocsCountForScope.takeIf { it > 0 }?.let { "$it ${if (it == 1) "file" else "files"}" },
+      topicsCountForScope.takeIf { it > 0 }?.let { "$it ${if (it == 1) "topic" else "topics"}" },
+      memoryCountForScope.takeIf { it > 0 }?.let { "$it memory" },
+      linkedChatsCountForScope.takeIf { it > 0 }?.let { "$it ${if (it == 1) "chat" else "chats"}" }
+    ).joinToString(" · ")
   }
 
   var selectedTab by remember { mutableStateOf(TutorTab.CHAT) }
@@ -218,7 +238,7 @@ fun AiTutorScreen(
                   )
                   Spacer(modifier = Modifier.width(8.dp))
                   Text(
-                    text = "History (${tutorSessions.size})",
+                    text = "History",
                     fontSize = 12.sp,
                     fontWeight = if (selectedTab == TutorTab.HISTORY) FontWeight.Bold else FontWeight.Medium,
                     color = if (selectedTab == TutorTab.HISTORY) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -288,68 +308,34 @@ fun AiTutorScreen(
       Column {
         if (!topBarInHeader) tutorTopBar(false)
 
-        // 2. Subject Scoping Selector (collapsible to maximize chat space)
+        // 2. Subject Scoping Dropdown Menu (compact & aligned, never overflows)
         AnimatedVisibility(visible = isHeaderExpanded || selectedTab == TutorTab.HISTORY) {
-          LazyRow(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-          item {
-            FilterChip(
-              selected = selectedSubject == null,
-              onClick = { viewModel.selectTutorSubject(null) },
-              label = {
-                Text(
-                  text = "All subjects",
-                  fontSize = 12.sp,
-                  fontWeight = if (selectedSubject == null) FontWeight.Bold else FontWeight.Normal
+          val primaryColor = MaterialTheme.colorScheme.primary
+          val subjectOptions = remember(subjects, primaryColor) {
+            listOf(com.example.ui.components.DropdownOption<Long?>(value = null, label = "All subjects")) +
+              subjects.map { subject ->
+                com.example.ui.components.DropdownOption<Long?>(
+                  value = subject.id,
+                  label = com.example.ui.components.formatSubjectLabel(subject.name, subject.code),
+                  dotColor = parseHexColor(subject.colorHex) ?: primaryColor
                 )
-              },
-              colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-              )
-            )
+              }
           }
-
-          items(subjects, key = { it.id }) { subject ->
-            val isSelected = selectedSubject?.id == subject.id
-            val primaryColor = MaterialTheme.colorScheme.primary
-            val subjectColor = remember(subject.colorHex, primaryColor) {
-              parseHexColor(subject.colorHex) ?: primaryColor
-            }
-
-            FilterChip(
-              selected = isSelected,
-              onClick = { viewModel.selectTutorSubject(subject) },
-              leadingIcon = {
-                Box(
-                  modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(subjectColor)
-                )
-              },
-              label = {
-                Text(
-                  text = "${subject.code} • ${subject.name}",
-                  fontSize = 12.sp,
-                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              },
-              colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = subjectColor.copy(alpha = 0.2f),
-                selectedLabelColor = MaterialTheme.colorScheme.onSurface
-              )
+          Box(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
+          ) {
+            com.example.ui.components.FilterDropdownMenu(
+              options = subjectOptions,
+              selectedValue = selectedSubject?.id,
+              onSelect = { id -> viewModel.selectTutorSubject(subjects.firstOrNull { it.id == id }) },
+              placeholder = "All subjects",
+              isActive = selectedSubject != null,
+              maxLabelWidth = 320.dp,
+              contentDescription = "Choose subject"
             )
           }
         }
-      }
     }
   }
 
@@ -362,6 +348,7 @@ fun AiTutorScreen(
         importedChats = importedChats,
         extractedConcepts = extractedConcepts,
         linkedChatsCount = linkedChatsCountForScope,
+        scopeContextSummary = scopeContextSummary,
         aiSource = aiSource,
         activeAiLabel = activeAiLabel,
         isChatLoading = isChatLoading,
@@ -524,6 +511,7 @@ private fun ChatTabContent(
   importedChats: List<com.example.data.model.ImportedChat>,
   extractedConcepts: List<com.example.data.model.ExtractedConcept>,
   linkedChatsCount: Int,
+  scopeContextSummary: String,
   aiSource: AiSource,
   activeAiLabel: String,
   isChatLoading: Boolean,
@@ -583,14 +571,14 @@ private fun ChatTabContent(
             Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "${selectedSubject.code}: ${selectedSubject.name}",
+                text = com.example.ui.components.formatSubjectLabel(selectedSubject.name, selectedSubject.code),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
               )
               Text(
-                text = if (linkedChatsCount > 0) "Checks $linkedChatsCount linked chat(s) first" else "No linked chats for this subject yet",
+                text = if (scopeContextSummary.isNotBlank()) "Uses $scopeContextSummary" else "Ready · upload files or sync apps for deeper context",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -612,15 +600,18 @@ private fun ChatTabContent(
     // Compact banner when header is collapsed with quick expand tap
     AnimatedVisibility(visible = !isHeaderExpanded) {
       Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         modifier = Modifier
           .fillMaxWidth()
+          .padding(horizontal = 16.dp, vertical = 4.dp)
+          .clip(RoundedCornerShape(14.dp))
           .clickable { onToggleHeader() }
       ) {
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
@@ -632,9 +623,11 @@ private fun ChatTabContent(
               .padding(end = 8.dp)
           ) {
             Text(
-              text = activeAiLabel +
-                (if (selectedSubject != null) " • ${selectedSubject.code}" else "") +
-                " • $linkedChatsCount linked",
+              text = buildString {
+                append(activeAiLabel)
+                if (selectedSubject != null) append(" · ").append(selectedSubject.name)
+                if (scopeContextSummary.isNotBlank()) append(" · ").append(scopeContextSummary)
+              },
               fontSize = 11.sp,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.primary,
@@ -653,17 +646,20 @@ private fun ChatTabContent(
     // Answer source picker (collapsible)
     AnimatedVisibility(visible = isHeaderExpanded) {
       Surface(
+        shape = RoundedCornerShape(14.dp),
         color = com.example.ui.theme.pageBackground(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp, vertical = 4.dp)
       ) {
-      Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+      Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
         // Where answers come from (also in Settings > AI)
-        LazyRow(
+        FlowRow(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-          verticalAlignment = Alignment.CenterVertically
+          verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-          items(AiSource.entries) { option ->
+          AiSource.entries.forEach { option ->
             val isSelected = aiSource == option
             FilterChip(
               selected = isSelected,
@@ -672,7 +668,9 @@ private fun ChatTabContent(
                 Text(
                   text = option.label,
                   fontSize = 11.sp,
-                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                  maxLines = 1,
+                  softWrap = false
                 )
               },
               colors = FilterChipDefaults.filterChipColors(
@@ -710,29 +708,26 @@ private fun ChatTabContent(
       getPromptsForSubject(selectedSubject)
     }
     AnimatedVisibility(visible = isHeaderExpanded && (linkPromptChips.isNotEmpty() || subjectPrompts.isNotEmpty())) {
-      LazyRow(
+      val quickPromptOptions = remember(linkPromptChips, subjectPrompts) {
+        if (linkPromptChips.isNotEmpty()) {
+          linkPromptChips.map { com.example.ui.components.DropdownOption(value = it.prompt, label = it.label) }
+        } else {
+          subjectPrompts.map { com.example.ui.components.DropdownOption(value = it.fourth, label = it.first) }
+        }
+      }
+      Box(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+          .padding(horizontal = 16.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
       ) {
-        if (linkPromptChips.isNotEmpty()) {
-          items(linkPromptChips, key = { "${it.label}|${it.sourceUrl}|${it.prompt}" }) { linkChip ->
-            PromptChip(
-              text = linkChip.label,
-              onClick = {
-                viewModel.sendChatMessage(linkChip.prompt)
-              }
-            )
-          }
-        } else {
-          items(subjectPrompts, key = { it.first }) { prompt ->
-            PromptChip(
-              text = prompt.first,
-              onClick = { viewModel.sendChatMessage(prompt.fourth) }
-            )
-          }
-        }
+        com.example.ui.components.FilterDropdownMenu(
+          options = quickPromptOptions,
+          selectedValue = "",
+          onSelect = { promptText -> viewModel.sendChatMessage(promptText) },
+          placeholder = "Quick prompts",
+          contentDescription = "Choose a quick prompt"
+        )
       }
     }
 
@@ -743,6 +738,7 @@ private fun ChatTabContent(
         .weight(1f)
         .fillMaxWidth()
         .padding(horizontal = 16.dp),
+      contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
       items(messages, key = { it.id }) { msg ->
@@ -798,9 +794,12 @@ private fun ChatTabContent(
 
     // Input Bar
     Surface(
+      shape = RoundedCornerShape(18.dp),
       color = com.example.ui.theme.pageBackground(MaterialTheme.colorScheme.surface),
       shadowElevation = 0.dp,
-      modifier = Modifier.fillMaxWidth()
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp)
     ) {
       Column(modifier = Modifier.fillMaxWidth()) {
         // "College notes": answers only from the student's course files and pages.

@@ -86,6 +86,10 @@ internal fun SessionDialogHost(viewModel: StudyPilotViewModel, dialog: SessionDi
       subjects = subjects,
       todayDate = dialog.session.date.ifBlank { todayDate() },
       onDismiss = onClose,
+      onDelete = {
+        viewModel.deleteSession(dialog.session.id)
+        onClose()
+      },
       onConfirm = {
         viewModel.updateSession(it)
         onClose()
@@ -114,10 +118,12 @@ internal fun SessionDialogHost(viewModel: StudyPilotViewModel, dialog: SessionDi
 fun OrbitCard(viewModel: StudyPilotViewModel, date: String, modifier: Modifier = Modifier, title: String = "Orbit") {
   val glass = LocalGlass.current ?: return
   val (sessions, save) = rememberEditableSessions(viewModel)
+  val mergeCollege by viewModel.mergeCollegeTimetable.collectAsState()
+  val shownSessions = remember(sessions, mergeCollege) { visibleTimetableSessions(sessions, mergeCollege) }
   var view by remember { mutableStateOf(OrbitView.Planned) }
   var layers by remember { mutableStateOf(OrbitLayers.Unified) }
   var dialog by remember { mutableStateOf<SessionDialog?>(null) }
-  val blocks = remember(sessions, date) { blocksOn(sessions, date) }
+  val blocks = remember(shownSessions, date) { blocksOn(shownSessions, date) }
 
   val panel: @Composable (Boolean) -> Unit = { large ->
     OrbitPanel(

@@ -35,6 +35,7 @@ kotlin {
       implementation(libs.androidx.activity.compose)
       // Reads lecture PDFs on the phone.
       implementation(libs.pdfbox.android)
+      implementation(libs.mlkit.text.recognition)
     }
     val desktopMain by getting {
       dependencies {

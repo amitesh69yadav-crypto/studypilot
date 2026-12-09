@@ -105,6 +105,8 @@ class DriveClient(
       "pdf" -> "application/pdf"
       "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
       "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      "image" -> "image/png"
       else -> "application/octet-stream"
     }
   }

@@ -70,18 +70,28 @@ class StudyAi(
   /** The student's other saved keys; a client is kept per provider, so its rate-limit pause holds. */
   /** A key reached a limit or was rejected (see [CloudClient.KeyEvent]); the app warns the student. */
   @Volatile var onKeyEvent: ((CloudProvider, CloudClient.KeyEvent, Long) -> Unit)? = null
+  /** Detailed key-level callback including the specific [CloudClient] (and its `apiKey`). */
+  @Volatile var onClientKeyEvent: ((CloudClient, CloudClient.KeyEvent, Long) -> Unit)? = null
 
   private val forwardEvent: (CloudProvider, CloudClient.KeyEvent, Long) -> Unit = { p, e, w -> onKeyEvent?.invoke(p, e, w) }
+  private val forwardClientEvent: (CloudClient, CloudClient.KeyEvent, Long) -> Unit = { c, e, w -> onClientKeyEvent?.invoke(c, e, w) }
 
   init {
     cloud.onEvent = forwardEvent
+    cloud.onClientEvent = forwardClientEvent
   }
 
   fun setOtherKeys(keys: List<CloudKey>) {
     val wanted = keys.filter { it.apiKey.isNotBlank() && it.apiKey != cloud.apiKey }.associateBy { it.apiKey }
     otherKeys.keys.retainAll(wanted.keys)
     wanted.values.forEach { k ->
-      val client = otherKeys.getOrPut(k.apiKey) { CloudClient().also { it.provider = k.provider; it.onEvent = forwardEvent } }
+      val client = otherKeys.getOrPut(k.apiKey) {
+        CloudClient().also {
+          it.provider = k.provider
+          it.onEvent = forwardEvent
+          it.onClientEvent = forwardClientEvent
+        }
+      }
       client.apiKey = k.apiKey
       client.model = k.model
       client.customBaseUrl = k.baseUrl
@@ -124,9 +134,13 @@ class StudyAi(
     AiJob.entries.mapNotNull { job -> cloudsFor(job).firstOrNull()?.let { it.provider to job } }
       .groupBy({ it.first }, { it.second })
 
+  private suspend fun localFallbacks(): List<LlmBackend> = listOfNotNull(pc.backendOrNull(), phone?.backendOrNull())
+
   /** Models to try for [task], best first; the next one is used when one fails or hits its limit. */
   suspend fun backends(task: AiTask = AiTask.ANSWER): List<LlmBackend> = when (source) {
-    AiSource.AUTO -> cloudsFor(AiJob.CHAT).mapNotNull { it.backendOrNull(background = task == AiTask.BACKGROUND) } + listOfNotNull(pc.backendOrNull(), phone?.backendOrNull())
+    // Only probe local Ollama/phone when no cloud key is ready, avoiding a 0.6–1.5s probe delay on every cloud request.
+    AiSource.AUTO -> cloudsFor(AiJob.CHAT).mapNotNull { it.backendOrNull(background = task == AiTask.BACKGROUND) }
+      .ifEmpty { localFallbacks() }
     AiSource.CLOUD -> cloudsFor(AiJob.CHAT).mapNotNull { it.backendOrNull() }
     AiSource.PC -> listOfNotNull(pc.backendOrNull())
     AiSource.PHONE -> listOfNotNull(phone?.backendOrNull())
@@ -147,9 +161,10 @@ class StudyAi(
     // one's daily limit used), the other keys' main models come before it.
     val main = if (job == AiJob.QUIZ) keys.mapNotNull { it.backendOrNull(allowSmall = false) } else emptyList()
     // The same model twice only as the last resort that may switch to the key's small model.
-    return (main + keys.mapNotNull { it.backendOrNull() } + backends(AiTask.ANSWER))
+    val cloudBackends = (main + keys.mapNotNull { it.backendOrNull() })
       // Two keys of one provider run the same model: tell them apart by key, not by name.
       .distinctBy { b -> (b as? CloudClient.Backend)?.let { it.client to it.allowSmall } ?: b.label }
+    return cloudBackends.ifEmpty { backends(AiTask.ANSWER) }
   }
 
   /** Quizzes and document reading use the API key's model first; off uses the AI setting's order. */
@@ -169,33 +184,43 @@ class StudyAi(
     /** With [preferCloud]: which job's keys go first. */
     job: AiJob = AiJob.QUIZ
   ): String? {
-    val chain = if (preferCloud) quizBackends(job) else backends(task)
-    for ((index, backend) in chain.withIndex()) {
-      // Quiz work runs in the background, so a free plan's "slow down" is waited out (up to three
-      // times) rather than handing the work to a weaker model.
-      var tries = if (preferCloud && backend.label.startsWith("Cloud")) 4 else 1
-      while (tries-- > 0) try {
-        backend.generate(LlmRequest(system, listOf(LlmTurn(true, prompt)), temperature, json, maxOutputTokens = maxTokens)).takeIf { it.isNotBlank() }?.let { return it }
-        break
-      } catch (e: Exception) {
-        val pause = (backend as? CloudClient.Backend)?.client?.pausedForMs() ?: 0L
-        // Another saved key is free: use it rather than waiting.
-        val anotherKey = chain.drop(index + 1).any { it is CloudClient.Backend && it.client.pausedForMs() == 0L }
-        if (tries > 0 && !anotherKey && backend.label.startsWith("Cloud") && pause in 1..90_000) {
-          Log.w(TAG, "${backend.label} asked to wait ${pause / 1000}s; waiting")
-          kotlinx.coroutines.delay(pause + 500)
-          continue
+    val primary = if (preferCloud) quizBackends(job) else backends(task)
+    val chain = if (source == AiSource.AUTO && primary.all { it is CloudClient.Backend }) {
+      primary
+    } else primary
+    suspend fun runChain(list: List<LlmBackend>): String? {
+      for ((index, backend) in list.withIndex()) {
+        // Quiz work runs in the background, so a free plan's "slow down" is waited out (up to twice)
+        // rather than handing the work to a weaker model.
+        var tries = if (preferCloud && backend.label.startsWith("Cloud")) 3 else 1
+        while (tries-- > 0) try {
+          backend.generate(LlmRequest(system, listOf(LlmTurn(true, prompt)), temperature, json, maxOutputTokens = maxTokens)).takeIf { it.isNotBlank() }?.let { return it }
+          break
+        } catch (e: Exception) {
+          val pause = (backend as? CloudClient.Backend)?.client?.pausedForMs() ?: 0L
+          // Another saved key is free: use it rather than waiting.
+          val anotherKey = list.drop(index + 1).any { it is CloudClient.Backend && it.client.pausedForMs() == 0L }
+          if (tries > 0 && !anotherKey && backend.label.startsWith("Cloud") && pause in 1..30_000) {
+            Log.w(TAG, "${backend.label} asked to wait ${pause / 1000}s; waiting")
+            kotlinx.coroutines.delay(pause + 300)
+            continue
+          }
+          tries = 0
+          // Some providers' strict JSON mode rejects an answer it would give as plain text; the JSON is
+          // pulled out of plain replies anyway, so ask once more without it.
+          if (json && Regex("(?i)validate json|json_validate|failed_generation").containsMatchIn(e.message.orEmpty())) {
+            val plain = runCatching { backend.generate(LlmRequest(system, listOf(LlmTurn(true, prompt)), temperature, false, maxOutputTokens = maxTokens)) }.getOrNull()
+            if (!plain.isNullOrBlank()) return plain
+          }
+          Log.w(TAG, "${backend.label} failed", e)
+          lastError = "${backend.label}: ${e.message ?: e.javaClass.simpleName}"
         }
-        tries = 0
-        // Some providers' strict JSON mode rejects an answer it would give as plain text; the JSON is
-        // pulled out of plain replies anyway, so ask once more without it.
-        if (json && Regex("(?i)validate json|json_validate|failed_generation").containsMatchIn(e.message.orEmpty())) {
-          val plain = runCatching { backend.generate(LlmRequest(system, listOf(LlmTurn(true, prompt)), temperature, false, maxOutputTokens = maxTokens)) }.getOrNull()
-          if (!plain.isNullOrBlank()) return plain
-        }
-        Log.w(TAG, "${backend.label} failed", e)
-        lastError = "${backend.label}: ${e.message ?: e.javaClass.simpleName}"
       }
+      return null
+    }
+    runChain(chain)?.let { return it }
+    if (source == AiSource.AUTO && chain.isNotEmpty() && chain.all { it is CloudClient.Backend }) {
+      runChain(localFallbacks())?.let { return it }
     }
     return null
   }
@@ -213,7 +238,11 @@ class StudyAi(
     /** Passages from the student's own chats and notes that match the question (RAG). */
     knowledge: List<KnowledgePassage> = emptyList(),
     /** "College notes": answer only from [knowledge], citing it. */
-    strict: Boolean = false
+    strict: Boolean = false,
+    /** Pre-resolved backend chain so callers don't probe backends twice. */
+    resolvedBackends: List<LlmBackend>? = null,
+    /** Called with the active backend's live label as chunks stream in. */
+    onBackendSelected: ((String) -> Unit)? = null
   ): ChatResponse {
     val lastUserMsg = history.lastOrNull { it.role == "user" }?.text.orEmpty()
 
@@ -222,7 +251,7 @@ class StudyAi(
       return if (note == null) local else local.copy(text = "_${note}_\n\n${local.text}")
     }
 
-    val chain = backends(AiTask.ANSWER)
+    val chain = resolvedBackends ?: backends(AiTask.ANSWER)
     if (chain.isEmpty()) {
       val note = when (source) {
         AiSource.CLOUD -> if (hasCloudKey) "The cloud model isn't available right now (free limit), so this is a built-in answer." else "No cloud API key is set, so this is a built-in answer."
@@ -241,28 +270,40 @@ class StudyAi(
       else t.dropLast(1) + last.copy(text = last.text + if (strict) KnowledgePassage.strictInstruction(knowledge) else KnowledgePassage.groundingInstruction(knowledge))
     }
     var lastError: String? = null
-    for (backend in chain) {
-      val text = try {
-        backend.generate(
-          LlmRequest(system, turns, temperature = 0.6, maxOutputTokens = 2048),
-          onPartial?.let { show -> { partial: String -> show(PlainMath.convert(partial)) } }
-        ).let(PlainMath::convert)
-      } catch (e: Exception) {
-        Log.w(TAG, "${backend.label} failed", e)
-        lastError = "${backend.label} didn't answer (${e.message})"
-        continue
+    suspend fun tryChat(list: List<LlmBackend>): ChatResponse? {
+      for (backend in list) {
+        val text = try {
+          backend.generate(
+            LlmRequest(system, turns, temperature = 0.6, maxOutputTokens = 2048),
+            onPartial?.let { show ->
+              { partial: String ->
+                onBackendSelected?.invoke(backend.label)
+                show(PlainMath.convert(partial))
+              }
+            }
+          ).let(PlainMath::convert)
+        } catch (e: Exception) {
+          Log.w(TAG, "${backend.label} failed", e)
+          lastError = "${backend.label} didn't answer (${e.message})"
+          continue
+        }
+        if (text.isBlank()) {
+          lastError = "${backend.label} returned an empty answer"
+          continue
+        }
+        val (cleanText, topics) = AcademicPedagogySynthesizer.extractAndCleanRelatedTopics(rawContent = text, fallbackQuery = lastUserMsg)
+        return ChatResponse(
+          text = cleanText,
+          modelName = backend.label,
+          relatedTopics = topics,
+          groundingSources = KnowledgePassage.citedSources(cleanText, knowledge)
+        )
       }
-      if (text.isBlank()) {
-        lastError = "${backend.label} returned an empty answer"
-        continue
-      }
-      val (cleanText, topics) = AcademicPedagogySynthesizer.extractAndCleanRelatedTopics(rawContent = text, fallbackQuery = lastUserMsg)
-      return ChatResponse(
-        text = cleanText,
-        modelName = backend.label,
-        relatedTopics = topics,
-        groundingSources = KnowledgePassage.citedSources(cleanText, knowledge)
-      )
+      return null
+    }
+    tryChat(chain)?.let { return it }
+    if (source == AiSource.AUTO && chain.all { it is CloudClient.Backend }) {
+      tryChat(localFallbacks())?.let { return it }
     }
     return builtIn("$lastError, so this is a built-in answer.")
   }
@@ -430,14 +471,38 @@ class StudyAi(
       If it teaches nothing (only administration), reply {"topics": []}.
     """.trimIndent()
     lastError = null
-    if (quizBackends(AiJob.READ).isEmpty()) lastError = "no AI model is set up (add a Groq, Gemini or other key in Settings > AI)"
+    // Text is already extracted locally on-device; use the fastest text key unless the user pinned a READ provider.
+    val textJob = if (jobProvider.containsKey(AiJob.READ)) AiJob.READ else AiJob.QUIZ
+    if (quizBackends(textJob).isEmpty()) lastError = "no AI model is set up (add a Groq, Gemini or other key in Settings > AI)"
     // Plain text: some providers' strict JSON mode rejects long answers; the JSON is read from the reply.
-    val raw = prompt(request, FILE_SYSTEM_PROMPT, 0.2, json = false, preferCloud = true, job = AiJob.READ) ?: return null
+    val raw = prompt(request, FILE_SYSTEM_PROMPT, 0.2, json = false, preferCloud = true, job = textJob) ?: return null
     return fileTopics(raw)
   }
 
   /** Whether a saved key can read this PDF itself (Gemini or Claude). */
   fun canReadPdf(bytes: Int): Boolean = cloudsFor(AiJob.READ).any { it.canReadPdf(bytes) }
+
+  /** Whether a local Ollama vision model is installed for offline handwriting, math, and diagram extraction. */
+  suspend fun canReadImagesLocally(): Boolean = source != AiSource.BUILT_IN && pc.chosenVisionModel() != null
+
+  /** Transcribes handwriting, formulas, and uncaptioned diagrams from a page image via local Ollama Vision. */
+  suspend fun extractVisualPageWithOllama(imageBytes: ByteArray, contextLabel: String): String? {
+    if (source == AiSource.BUILT_IN || imageBytes.isEmpty()) return null
+    if (pc.chosenVisionModel() == null) return null
+    val system = "You are a precise academic OCR and diagram reader. Output only clean transcribed text and structured visual explanations with no filler."
+    val prompt = """
+      Extract all study content from "$contextLabel":
+      1. Transcribe all printed and handwritten notes accurately.
+      2. Write math formulas clearly (use Unicode or LaTeX like \frac, \sum).
+      3. For any stack frame, memory layout, circuit schematic, flowchart, or graph without captions, describe its components, arrows/connections, and values.
+      If the page is purely blank or decorative, reply NONE.
+    """.trimIndent()
+    return runCatching { pc.chatWithImages(system, prompt, listOf(imageBytes), maxTokens = 2_000) }
+      .onFailure { Log.w(TAG, "Local Ollama vision failed for $contextLabel", it) }
+      .getOrNull()
+      ?.trim()
+      ?.takeIf { it.isNotBlank() && !it.equals("NONE", ignoreCase = true) }
+  }
 
   /**
    * The study topics a PDF teaches, read by Gemini or Claude from the file itself (layout, tables,
@@ -451,13 +516,35 @@ class StudyAi(
     pdf: ByteArray,
     pageCount: Int = 0,
     missed: MutableSet<Int> = mutableSetOf(),
+    selectedPages: Set<Int>? = null,
+    mimeType: String = "application/pdf",
     onProgress: suspend (done: Int, total: Int) -> Unit = { _, _ -> }
   ): List<FileTopic>? {
-    val ranges: List<IntRange?> =
-      if (pageCount <= PDF_PART_PAGES + 5) listOf(null)
-      else (1..pageCount step PDF_PART_PAGES).map { it..minOf(pageCount, it + PDF_PART_PAGES - 1) }
+    val ranges: List<IntRange?> = when {
+      mimeType != "application/pdf" -> listOf(null)
+      selectedPages != null && selectedPages.isNotEmpty() -> {
+        val sorted = selectedPages.filter { it in 1..pageCount.coerceAtLeast(1) }.sorted()
+        val out = mutableListOf<IntRange?>()
+        var start = -1
+        var prev = -1
+        for (p in sorted) {
+          if (start == -1) {
+            start = p; prev = p
+          } else if (p == prev + 1 && p - start + 1 < PDF_PART_PAGES) {
+            prev = p
+          } else {
+            out += (start..prev)
+            start = p; prev = p
+          }
+        }
+        if (start != -1) out += (start..prev)
+        out.ifEmpty { listOf(null) }
+      }
+      pageCount <= PDF_PART_PAGES + 5 -> listOf(null)
+      else -> (1..pageCount step PDF_PART_PAGES).map { it..minOf(pageCount, it + PDF_PART_PAGES - 1) }
+    }
     for (key in cloudsFor(AiJob.READ).filter { it.canReadPdf(pdf.size) }) {
-      val doc = runCatching { key.preparePdf(pdf, fileTitle) }
+      val doc = runCatching { key.preparePdf(pdf, fileTitle, mimeType) }
         .onFailure { lastError = "${key.provider.label}: ${it.message}"; Log.w(TAG, "${key.provider.label} couldn't take $fileTitle", it) }
         .getOrNull() ?: continue
       val done = java.util.concurrent.atomic.AtomicInteger()

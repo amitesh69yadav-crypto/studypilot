@@ -9,8 +9,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -117,6 +121,7 @@ fun NotesScreen(viewModel: StudyPilotViewModel) {
   val courseDocs by viewModel.courseDocuments.collectAsState()
   val subjects by viewModel.subjects.collectAsState()
   var openSubject by rememberSaveable { mutableStateOf<String?>(null) }
+  var topSection by rememberSaveable { mutableIntStateOf(0) } // 0: Subjects, 1: All Files (Important / Unimportant)
   var editing by remember { mutableStateOf<StudyNote?>(null) }
 
   // Tutor chats are read whenever the page or a subject opens, so new answers show up.
@@ -128,14 +133,15 @@ fun NotesScreen(viewModel: StudyPilotViewModel) {
   }
   val conceptsByChat = remember(concepts) { concepts.groupBy { it.sourceChatId } }
 
-  val shelves = remember(subjects, notes, tutorThreads, linkThreads, courseDocs) {
+  val visibleFiles = remember(courseDocs) { courseDocs }
+  val shelves = remember(subjects, notes, tutorThreads, linkThreads, visibleFiles) {
     val names = LinkedHashMap<String, String>() // lowercase -> display name, in the subjects' own order
     val colors = HashMap<String, String>()
     subjects.filter { it.name.isNotBlank() }.forEach {
       names.putIfAbsent(it.name.trim().lowercase(), it.name.trim())
       colors[it.name.trim().lowercase()] = it.colorHex
     }
-    (notes.map { it.subjectName } + tutorThreads.map { it.subjectName } + linkThreads.map { it.second.subjectName } + GENERAL)
+    (notes.map { it.subjectName } + tutorThreads.map { it.subjectName } + linkThreads.map { it.second.subjectName } + visibleFiles.map { it.subjectName } + GENERAL)
       .map(::subjectOf).forEach { names.putIfAbsent(it.lowercase(), it) }
     names.values.map { name ->
       SubjectShelf(
@@ -144,7 +150,7 @@ fun NotesScreen(viewModel: StudyPilotViewModel) {
         notes = notes.count { sameSubject(it.subjectName, name) },
         tutor = tutorThreads.count { sameSubject(it.subjectName, name) },
         links = linkThreads.count { sameSubject(it.second.subjectName, name) },
-        files = courseDocs.count { sameSubject(it.subjectName, name) }
+        files = visibleFiles.count { it.isImportant && sameSubject(it.subjectName, name) }
       )
     }
   }
@@ -152,28 +158,53 @@ fun NotesScreen(viewModel: StudyPilotViewModel) {
   // On the phone, Back inside a subject returns to the subject list instead of leaving Notes.
   PlatformBackHandler(enabled = openSubject != null) { openSubject = null }
 
-  val current = openSubject
-  if (current == null) {
-    SubjectShelves(
-      shelves = shelves,
-      onOpen = { openSubject = it },
-      onNewNote = { editing = StudyNote(title = "", body = "", subjectName = GENERAL) }
-    )
-  } else {
-    SubjectNotes(
-      subject = current,
-      notes = notes.filter { sameSubject(it.subjectName, current) },
-      tutorThreads = tutorThreads.filter { sameSubject(it.subjectName, current) },
-      linkThreads = linkThreads.filter { sameSubject(it.second.subjectName, current) },
-      conceptsByChat = conceptsByChat,
-      onBack = { openSubject = null },
-      onOpenNote = { editing = it },
-      onNewNote = { chapter -> editing = StudyNote(title = chapter, body = "", subjectName = current) },
-      onSaveAsNote = { thread, pair -> viewModel.saveNote(noteFrom(thread, pair)) },
-      // Documents the student uploaded (older Canvas downloads aren't listed).
-      courseFiles = courseDocs.filter { it.source == "upload" && sameSubject(it.subjectName, current) },
-      viewModel = viewModel
-    )
+  Box(Modifier.fillMaxSize().clipToBounds()) {
+    val current = openSubject
+    if (current == null) {
+      Column(Modifier.fillMaxSize()) {
+        val impCount = remember(visibleFiles) { visibleFiles.count { it.isImportant } }
+        val unimpCount = remember(visibleFiles) { visibleFiles.count { !it.isImportant } }
+        TabRow(selectedTabIndex = topSection, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+          Tab(
+            selected = topSection == 0,
+            onClick = { topSection = 0 },
+            text = { Text("Subjects (${shelves.size})", fontWeight = if (topSection == 0) FontWeight.Bold else FontWeight.Medium, maxLines = 1) }
+          )
+          Tab(
+            selected = topSection == 1,
+            onClick = { topSection = 1 },
+            text = {
+              val suffix = if (unimpCount > 0) " ($impCount · $unimpCount skipped)" else " ($impCount)"
+              Text("Files$suffix", fontWeight = if (topSection == 1) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+          )
+        }
+        if (topSection == 0) {
+          SubjectShelves(
+            shelves = shelves,
+            onOpen = { openSubject = it },
+            onNewNote = { editing = StudyNote(title = "", body = "", subjectName = GENERAL) }
+          )
+        } else {
+          DocumentList(files = visibleFiles, subject = null, viewModel = viewModel)
+        }
+      }
+    } else {
+      SubjectNotes(
+        subject = current,
+        notes = notes.filter { sameSubject(it.subjectName, current) },
+        tutorThreads = tutorThreads.filter { sameSubject(it.subjectName, current) },
+        linkThreads = linkThreads.filter { sameSubject(it.second.subjectName, current) },
+        conceptsByChat = conceptsByChat,
+        onBack = { openSubject = null },
+        onOpenNote = { editing = it },
+        onNewNote = { chapter -> editing = StudyNote(title = chapter, body = "", subjectName = current) },
+        onSaveAsNote = { thread, pair -> viewModel.saveNote(noteFrom(thread, pair)) },
+        courseFiles = visibleFiles.filter { sameSubject(it.subjectName, current) },
+        viewModel = viewModel
+      )
+    }
+    DocumentPreviewOverlay(viewModel)
   }
 
   editing?.let { note ->
@@ -208,21 +239,28 @@ private fun NewNoteButton(onClick: () -> Unit) {
 /** The front page: one card per subject. */
 @Composable
 private fun SubjectShelves(shelves: List<SubjectShelf>, onOpen: (String) -> Unit, onNewNote: () -> Unit) {
-  Column(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text("Subjects", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
-      NewNoteButton(onNewNote)
-    }
-    LazyVerticalGrid(
-      columns = GridCells.Adaptive(minSize = 260.dp),
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-      modifier = Modifier.fillMaxSize()
-    ) {
-      items(shelves, key = { it.name.lowercase() }) { shelf ->
-        Card(onClick = { onOpen(shelf.name) }, modifier = Modifier.fillMaxWidth()) {
-          Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val compact = maxWidth < 560.dp
+    val hPad = if (compact) 8.dp else 16.dp
+    val gap = if (compact) 8.dp else 12.dp
+    Column(Modifier.fillMaxSize()) {
+      Row(
+        Modifier.fillMaxWidth().padding(start = hPad, end = hPad, top = if (compact) 4.dp else 8.dp, bottom = if (compact) 6.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text("Subjects", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
+        NewNoteButton(onNewNote)
+      }
+      LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = if (compact) 200.dp else 240.dp),
+        contentPadding = PaddingValues(start = hPad, end = hPad, top = 4.dp, bottom = if (compact) 16.dp else 32.dp),
+        horizontalArrangement = Arrangement.spacedBy(gap),
+        verticalArrangement = Arrangement.spacedBy(gap),
+        modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
+      ) {
+        items(shelves, key = { it.name.lowercase() }) { shelf ->
+          Card(onClick = { onOpen(shelf.name) }, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(if (compact) 11.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
             val tint = shelf.colorHex?.let(::parseHexColor) ?: MaterialTheme.colorScheme.primary
             Box(
               Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.18f)),
@@ -247,6 +285,7 @@ private fun SubjectShelves(shelves: List<SubjectShelf>, onOpen: (String) -> Unit
           }
         }
       }
+    }
     }
   }
 }
@@ -273,41 +312,50 @@ private fun SubjectNotes(
   fun threadMatches(t: QaThread) = matches(t.title) || t.pairs.any { matches(it.question) || matches(it.answer) }
 
   val tabs = listOf("Notes", "Tutor", "Links", "Files")
-  val tabRow: @Composable () -> Unit = {
-    TabRow(selectedTabIndex = tab, modifier = Modifier.padding(horizontal = 16.dp)) {
-      tabs.forEachIndexed { i, label ->
-        Tab(
-          selected = tab == i,
-          onClick = { tab = i },
-          text = { Text(label, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-        )
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val compact = maxWidth < 560.dp
+    val hPad = if (compact) 8.dp else 16.dp
+    val tabRow: @Composable () -> Unit = {
+      TabRow(selectedTabIndex = tab, modifier = Modifier.padding(horizontal = hPad)) {
+        tabs.forEachIndexed { i, label ->
+          Tab(
+            selected = tab == i,
+            onClick = { tab = i },
+            text = { Text(label, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+          )
+        }
       }
     }
-  }
 
-  Column(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-      IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "All subjects") }
-      Text(subject, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-    if (!HeaderControls { Box(Modifier.widthIn(max = 560.dp)) { tabRow() } }) tabRow()
+    Column(Modifier.fillMaxSize()) {
+      Row(
+        Modifier.fillMaxWidth().padding(start = (hPad - 6.dp).coerceAtLeast(2.dp), end = hPad, top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
+          Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "All subjects")
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(subject, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      if (!HeaderControls { Box(Modifier.widthIn(max = 560.dp)) { tabRow() } }) tabRow()
 
-    Row(
-      Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      OutlinedTextField(
-        value = query,
-        onValueChange = { query = it },
-        placeholder = { Text(when (tab) { 0 -> "Search chapters, topics, notes…"; 3 -> "Search your course files…"; else -> "Search questions and answers…" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-        singleLine = true,
-        shape = RoundedCornerShape(24.dp),
-        modifier = Modifier.weight(1f)
-      )
-      if (tab == 0) NewNoteButton { onNewNote("") }
-    }
+      Row(
+        Modifier.fillMaxWidth().padding(horizontal = hPad, vertical = if (compact) 6.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        OutlinedTextField(
+          value = query,
+          onValueChange = { query = it },
+          placeholder = { Text(when (tab) { 0 -> "Search chapters, topics, notes…"; 3 -> "Search your course files…"; else -> "Search questions and answers…" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+          leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+          singleLine = true,
+          shape = RoundedCornerShape(24.dp),
+          modifier = Modifier.weight(1f)
+        )
+        if (tab == 0) NewNoteButton { onNewNote("") }
+      }
 
     when (tab) {
       0 -> ChapterNotes(
@@ -318,18 +366,21 @@ private fun SubjectNotes(
       )
       1 -> ThreadList(
         threads = tutorThreads.filter(::threadMatches),
+        existingNotes = notes,
         emptyTitle = "No tutor chats in $subject",
         emptyText = "Questions you ask the tutor about $subject are kept here as questions and answers.",
         onSaveAsNote = onSaveAsNote
       )
       2 -> ThreadList(
         threads = linkThreads.map { it.second }.filter(::threadMatches),
+        existingNotes = notes,
         emptyTitle = "No imported chats in $subject",
         emptyText = "Import a shared ChatGPT, Claude, Gemini or DeepSeek link in Chats and file it under $subject. Its questions, answers and key concepts show up here.",
         onSaveAsNote = onSaveAsNote,
         conceptsFor = { thread -> linkThreads.firstOrNull { it.second == thread }?.first?.let { conceptsByChat[it] }.orEmpty() }
       )
       3 -> viewModel?.let { DocumentList(courseFiles.filter { matches(it.title) || matches(it.text) }, subject, it) }
+    }
     }
   }
 }
@@ -355,11 +406,11 @@ private fun ChapterNotes(notes: List<StudyNote>, empty: Boolean, onOpen: (StudyN
   val chapters = notes.groupBy { it.title.trim().ifBlank { NO_CHAPTER } }
     .entries.sortedByDescending { (_, list) -> list.maxOf { it.updatedAt } }
   LazyVerticalGrid(
-    columns = GridCells.Adaptive(minSize = 280.dp),
-    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-    modifier = Modifier.fillMaxSize()
+    columns = GridCells.Adaptive(minSize = 240.dp),
+    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 24.dp),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = Modifier.fillMaxSize().clipToBounds()
   ) {
     chapters.forEachIndexed { i, (chapter, list) ->
       item(key = "chapter:$chapter", span = { GridItemSpan(maxLineSpan) }) {
@@ -424,6 +475,7 @@ private fun SmallTag(name: String) {
 @Composable
 private fun ThreadList(
   threads: List<QaThread>,
+  existingNotes: List<StudyNote>,
   emptyTitle: String,
   emptyText: String,
   onSaveAsNote: (QaThread, QaPair) -> Unit,
@@ -444,6 +496,7 @@ private fun ThreadList(
       val id = "$i|${thread.source}|${thread.title}|${thread.at}"
       ThreadCard(
         thread = thread,
+        existingNotes = existingNotes,
         expanded = open == id,
         concepts = conceptsFor(thread),
         onToggle = { open = if (open == id) null else id },
@@ -456,6 +509,7 @@ private fun ThreadList(
 @Composable
 private fun ThreadCard(
   thread: QaThread,
+  existingNotes: List<StudyNote>,
   expanded: Boolean,
   concepts: List<ExtractedConcept>,
   onToggle: () -> Unit,
@@ -493,7 +547,11 @@ private fun ThreadCard(
             if (pair.answer.isNotBlank()) FormattedTutorResponse(pair.answer)
             else Text("No answer saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
-            if (i in saved) {
+            val alreadySaved = remember(pair, existingNotes) {
+              val h = pair.question.lineSequence().first().take(140)
+              existingNotes.any { it.heading.equals(h, ignoreCase = true) }
+            }
+            if (i in saved || alreadySaved) {
               OutlinedButton(onClick = {}, enabled = false, contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.heightIn(min = 40.dp)) {
                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -555,10 +613,21 @@ private fun NoteEditor(
     title = { Text(if (note.id == 0L) "New note" else "Edit note", fontWeight = FontWeight.Bold) },
     text = {
       Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          (subjectNames + listOfNotNull(subject.takeIf { s -> subjectNames.none { sameSubject(it, s) } })).forEach { name ->
-            FilterChip(selected = sameSubject(subject, name), onClick = { subject = name }, label = { Text(name, maxLines = 1) })
-          }
+        val subjectOptions = remember(subjectNames, subject) {
+          (subjectNames + listOfNotNull(subject.takeIf { s -> subjectNames.none { sameSubject(it, s) } }))
+            .distinct()
+            .map { name -> com.example.ui.components.DropdownOption(value = name, label = name) }
+        }
+        if (subjectOptions.isNotEmpty()) {
+          val activeSubject = subjectOptions.firstOrNull { sameSubject(it.value, subject) }?.value ?: subject
+          com.example.ui.components.FilterDropdownMenu(
+            options = subjectOptions,
+            selectedValue = activeSubject,
+            onSelect = { subject = it },
+            prefix = "Subject",
+            isActive = true,
+            contentDescription = "Choose subject"
+          )
         }
         OutlinedTextField(
           value = chapter,
@@ -569,9 +638,16 @@ private fun NoteEditor(
           modifier = Modifier.fillMaxWidth().focusRequester(chapterFocus)
         )
         if (otherChapters.isNotEmpty()) {
-          Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            otherChapters.forEach { c -> FilterChip(selected = false, onClick = { chapter = c }, label = { Text(c, maxLines = 1) }) }
+          val chapterOptions = remember(otherChapters) {
+            otherChapters.map { c -> com.example.ui.components.DropdownOption(value = c, label = c) }
           }
+          com.example.ui.components.FilterDropdownMenu(
+            options = chapterOptions,
+            selectedValue = "",
+            onSelect = { chapter = it },
+            placeholder = "Existing chapters",
+            contentDescription = "Pick an existing chapter"
+          )
         }
         OutlinedTextField(
           value = topic,
@@ -612,65 +688,169 @@ private fun NoteEditor(
 }
 
 /**
- * Documents uploaded to this subject: open the original (on the device that keeps it), make a quiz
- * from one, read it again, or remove it. The subject's own quiz uses all of them.
+ * Files section (both inside a subject and in the global Files tab): splits files into
+ * **Important** (study material queued/scanned into topics & quizzes) and **Unimportant**
+ * (news/non-study clutter skipped to save energy and time, transferable to Important or deletable).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DocumentList(files: List<com.example.data.model.CourseDocument>, subject: String, viewModel: StudyPilotViewModel) {
+private fun DocumentList(files: List<com.example.data.model.CourseDocument>, subject: String?, viewModel: StudyPilotViewModel) {
   val actions = LocalPlatformActions.current
-  Column(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text(
-        if (files.isEmpty()) "No documents yet" else "${countOf(files.size, "document")} · the subject quiz uses all of them",
-        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f)
-      )
-      UploadDocumentButton(viewModel, presetSubject = subject, outlined = true)
-    }
-    if (files.isEmpty()) {
-      EmptyState(
-        icon = Icons.Default.EditNote,
-        title = "No documents in $subject",
-        description = "Upload a lecture PDF, slides or a Word file. The AI reads it into topics for the tutor, and you can make a quiz from it.",
-        modifier = Modifier.fillMaxSize()
-      )
-      return
-    }
-    LazyColumn(
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-      modifier = Modifier.fillMaxSize()
-    ) {
-      items(files, key = { it.id }) { doc ->
-        val reading = doc.quizStatus in listOf("queued", "reading", "topics")
-        val failed = doc.quizStatus.startsWith("failed")
-        Card(modifier = Modifier.fillMaxWidth()) {
-          Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              SmallTag(doc.fileType.uppercase())
-              Text(doc.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+  val importantFiles = remember(files) { files.filter { it.isImportant } }
+  val unimportantFiles = remember(files) { files.filter { !it.isImportant } }
+  var relevanceTab by rememberSaveable(subject ?: "__all__") { mutableIntStateOf(0) } // 0: Important, 1: Unimportant
+  val shown = if (relevanceTab == 0) importantFiles else unimportantFiles
+
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val compact = maxWidth < 560.dp
+    val hPad = if (compact) 8.dp else 16.dp
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      TabRow(selectedTabIndex = relevanceTab, modifier = Modifier.padding(horizontal = hPad)) {
+        Tab(
+          selected = relevanceTab == 0,
+          onClick = { relevanceTab = 0 },
+          text = { Text("Important (${importantFiles.size})", fontWeight = if (relevanceTab == 0) FontWeight.Bold else FontWeight.Medium, maxLines = 1) }
+        )
+        Tab(
+          selected = relevanceTab == 1,
+          onClick = { relevanceTab = 1 },
+          text = { Text("Unimportant (${unimportantFiles.size})", fontWeight = if (relevanceTab == 1) FontWeight.Bold else FontWeight.Medium, maxLines = 1) }
+        )
+      }
+
+      if (actions.pickDocument != null || (relevanceTab == 1 && unimportantFiles.isNotEmpty())) {
+        FlowRow(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = hPad, vertical = 2.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+          itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+          AutoImportDocumentsButton(viewModel, presetSubject = subject)
+          ImportFolderDocumentsButton(viewModel, presetSubject = subject)
+          UploadDocumentButton(viewModel, presetSubject = subject, outlined = true)
+          if (relevanceTab == 1 && unimportantFiles.isNotEmpty()) {
+            var confirmDelete by remember { mutableStateOf(false) }
+            TextButton(onClick = { confirmDelete = true }) {
+              Text("Delete all (${unimportantFiles.size})", color = MaterialTheme.colorScheme.error)
             }
-            val unit = if (doc.fileType == "pptx") "slide" else "page"
-            Text(
-              listOfNotNull(
-                doc.sizeBytes.takeIf { it > 0 }?.let { if (it >= 1_048_576) "%.1f MB".format(it / 1_048_576.0) else "${it / 1024} KB" },
-                doc.pageCount.takeIf { it > 0 }?.let { countOf(it, unit) },
-                when {
-                  reading -> "the AI is reading it"
-                  failed -> doc.quizStatus.removePrefix("failed: ").replaceFirstChar { it.uppercase() }
-                  doc.quizStatus.startsWith("ready: built-in") -> "read without AI (" + doc.quizStatus.substringAfter("(").removeSuffix(")") + ")"
-                  else -> "in your knowledge"
+            if (confirmDelete) {
+              AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("Delete ${unimportantFiles.size} unimportant ${if (unimportantFiles.size == 1) "file" else "files"}?") },
+                text = {
+                  Text(
+                    (if (subject != null) "The unimportant files in $subject listed here" else "The unimportant files listed here") +
+                      " are removed from StudyPilot and their saved copies deleted. This can't be undone."
+                  )
+                },
+                confirmButton = {
+                  TextButton(onClick = { confirmDelete = false; viewModel.deleteAllUnimportantDocuments(unimportantFiles) }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                  }
+                },
+                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+              )
+            }
+          }
+        }
+      }
+
+      if (relevanceTab == 1) {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = hPad)
+        ) {
+          Text(
+            "Skipped automatically (news, newsletters, or non-study files). These are NOT scanned, saving time and battery. Move any file to Important if it belongs in your studies.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+          )
+        }
+      }
+
+      if (shown.isEmpty()) {
+        EmptyState(
+          icon = Icons.Default.EditNote,
+          title = if (relevanceTab == 0) {
+            if (subject != null) "No important study files in $subject" else "No important study files yet"
+          } else {
+            if (subject != null) "No unimportant files in $subject" else "No unimportant files"
+          },
+          description = if (relevanceTab == 0) {
+            "Use Auto-import files, Import folder, or connect Canvas / Classroom. Study documents are sorted into subjects automatically."
+          } else {
+            "News articles, newsletters, and non-study notices filtered out during auto-import or LMS sync appear here without being scanned."
+          },
+          modifier = Modifier.fillMaxSize()
+        )
+        return@BoxWithConstraints
+      }
+
+      LazyColumn(
+        contentPadding = PaddingValues(start = hPad, end = hPad, top = 4.dp, bottom = if (compact) 16.dp else 32.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+        modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
+      ) {
+        items(shown, key = { it.id }) { doc ->
+          val reading = doc.isImportant && doc.quizStatus in listOf("queued", "queued_ocr", "reading", "topics")
+          val failed = doc.quizStatus.startsWith("failed")
+          Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(if (compact) 11.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallTag(doc.fileType.uppercase())
+                if (subject == null && doc.subjectName.isNotBlank()) SmallTag(doc.subjectName)
+                if (doc.source != "upload") SmallTag(doc.source.replaceFirstChar { it.uppercase() })
+                Text(doc.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+              }
+              val unit = if (doc.fileType == "pptx") "slide" else "page"
+              Text(
+                listOfNotNull(
+                  doc.sizeBytes.takeIf { it > 0 }?.let { if (it >= 1_048_576) "%.1f MB".format(it / 1_048_576.0) else "${it / 1024} KB" },
+                  doc.pageCount.takeIf { it > 0 }?.let { countOf(it, unit) },
+                  when {
+                    !doc.isImportant -> doc.filterReason.ifBlank { "Skipped scanning (unimportant)" }
+                    reading -> "the AI is reading it"
+                    failed -> doc.quizStatus.removePrefix("failed: ").replaceFirstChar { it.uppercase() }
+                    doc.quizStatus.startsWith("ready: built-in") -> "read without AI (" + doc.quizStatus.substringAfter("(").removeSuffix(")") + ")"
+                    else -> doc.filterReason.ifBlank { "in your knowledge" }
+                  }
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+              )
+              if (reading) androidx.compose.material3.LinearProgressIndicator(progress = { doc.quizProgress / 100f }, modifier = Modifier.fillMaxWidth())
+              FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+              ) {
+                if (doc.isImportant) {
+                  com.example.ui.theme.Button(onClick = { viewModel.startDocumentQuiz(doc) }, enabled = !reading && !failed, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Make quiz", maxLines = 1) }
+                  if (actions.pickDocument != null && (doc.localPath.isNotBlank() || doc.text.isNotBlank())) {
+                    TextButton(onClick = { viewModel.openPreview(doc) }) { Text("Preview", maxLines = 1) }
+                  } else if (doc.localPath.isNotBlank() && viewModel.connectsHere) {
+                    TextButton(onClick = { actions.openFile(doc.localPath) }) { Text("Open", maxLines = 1) }
+                  }
+                  if (!reading) {
+                    TextButton(onClick = { viewModel.rescanDocument(doc) }) { Text("Read again", maxLines = 1) }
+                    TextButton(onClick = { viewModel.moveDocumentToUnimportant(doc) }) { Text("Not study", maxLines = 1) }
+                  }
+                  TextButton(onClick = { viewModel.removeDocument(doc) }) { Text("Remove", maxLines = 1) }
+                } else {
+                  com.example.ui.theme.Button(onClick = { viewModel.moveDocumentToImportant(doc) }, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                    Text("Move to Important", maxLines = 1)
+                  }
+                  if (actions.pickDocument != null && doc.localPath.isNotBlank()) {
+                    TextButton(onClick = { viewModel.openPreview(doc) }) { Text("Preview", maxLines = 1) }
+                  }
+                  TextButton(onClick = { viewModel.removeDocument(doc) }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1)
+                  }
                 }
-              ).joinToString(" · "),
-              style = MaterialTheme.typography.labelSmall,
-              color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (reading) androidx.compose.material3.LinearProgressIndicator(progress = { doc.quizProgress / 100f }, modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-              com.example.ui.theme.Button(onClick = { viewModel.startDocumentQuiz(doc) }, enabled = !reading && !failed, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Make quiz") }
-              if (doc.localPath.isNotBlank() && viewModel.connectsHere) TextButton(onClick = { actions.openFile(doc.localPath) }) { Text("Open") }
-              if (!reading) TextButton(onClick = { viewModel.rescanDocument(doc) }) { Text("Read again") }
-              Spacer(Modifier.weight(1f))
-              TextButton(onClick = { viewModel.removeDocument(doc) }) { Text("Remove") }
+              }
             }
           }
         }
@@ -684,7 +864,7 @@ internal fun quizStateText(doc: com.example.data.model.CourseDocument, onThisDev
   !doc.useForStudy -> null
   doc.quizStatus == "ready" -> "quiz ready"
   doc.quizStatus.startsWith("ready") -> "quiz ready, " + doc.quizStatus.removePrefix("ready: ")
-  doc.quizStatus == "queued" -> if (onThisDevice) "waiting to start" else "waiting for your PC"
+  doc.quizStatus == "queued" || doc.quizStatus == "queued_ocr" -> if (onThisDevice) "waiting to start" else "waiting for your PC"
   doc.quizStatus == "reading" -> "reading the file"
   doc.quizStatus == "topics" -> "finding its topics"
   doc.quizStatus == "questions" -> "writing questions"

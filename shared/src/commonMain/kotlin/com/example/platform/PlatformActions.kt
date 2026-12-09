@@ -22,6 +22,15 @@ interface PlatformActions {
   /** Lets the student pick a PDF, PowerPoint or Word file; null if they cancel. */
   val pickDocument: (suspend () -> PickedFile?)? get() = null
 
+  /** Lets the student pick multiple study documents at once for automatic subject sorting. */
+  val pickMultipleDocuments: (suspend () -> List<PickedFile>)? get() = null
+
+  /** Lets the student pick a folder of study documents for automatic subject sorting. */
+  val pickFolderDocuments: (suspend () -> List<PickedFile>)? get() = null
+
+  /** Lets the student pick one or multiple timetable files (PDF, Excel, Word, PowerPoint, ICS, image, HTML, CSV). */
+  val pickTimetableDocuments: (suspend () -> List<PickedFile>)? get() = null
+
   /** Opens a file kept on this device in its usual app (a PDF viewer, PowerPoint). */
   fun openFile(path: String) {
     showMessage("Course files open on your PC.")

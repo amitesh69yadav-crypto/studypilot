@@ -113,7 +113,7 @@ private fun sheets(r: ProgressReport): List<Sheet> {
     listOf("Questions answered", r.answers.size),
     listOf("Questions right", r.answers.count { it.correct }),
     listOf("Study streak (days)", r.studyStreak),
-    listOf("Study hours this week", "%.1f".format(r.weekTotal).toDouble())
+    listOf("Study hours this week", "%.1f".format(Locale.US, r.weekTotal).toDouble())
   )
   return listOf(
     Sheet("Summary", listOf("Measure", "Value"), summary, listOf(28, 26)),
@@ -141,7 +141,7 @@ private fun sheets(r: ProgressReport): List<Sheet> {
       r.answers.map { listOf(it.quizDate, it.quizTitle, it.topic, it.question, if (it.correct) "Right" else "Wrong") },
       listOf(17, 24, 24, 60, 9)
     ),
-    Sheet("This week", listOf("Day", "Hours studied"), r.weekHours.map { listOf(it.first, "%.1f".format(it.second).toDouble()) }, listOf(12, 14)),
+    Sheet("This week", listOf("Day", "Hours studied"), r.weekHours.map { listOf(it.first, "%.1f".format(Locale.US, it.second).toDouble()) }, listOf(12, 14)),
     Sheet(
       "Timetable", listOf("Date", "Start", "End", "Session", "Subject", "Kind", "Repeats on", "Status"),
       r.sessions.sortedWith(compareBy({ it.date }, { it.startTime })).map { s ->

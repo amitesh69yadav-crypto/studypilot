@@ -50,6 +50,9 @@ import com.example.data.ai.ChatKnowledgeExtractor
 import com.example.data.model.ExtractedConcept
 import com.example.data.model.ImportedChat
 import com.example.data.model.Subject
+import com.example.platform.parseHexColor
+import com.example.ui.components.DropdownOption
+import com.example.ui.components.FilterDropdownMenu
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.StudyPilotViewModel
 import java.text.SimpleDateFormat
@@ -81,7 +84,7 @@ fun AiChatImportScreen(
   modifier: Modifier = Modifier
 ) {
   var selectedTab by remember { mutableIntStateOf(0) }
-  val tabs = listOf("Chat Library", "Learning Memory", "Coverage & Stats", "Import AI Chat")
+  val tabs = listOf("Learning Memory", "Chat Library", "Coverage & Stats", "Import AI Chat")
 
   val importedChats by viewModel.importedChats.collectAsState()
   val checkingChatIds by viewModel.checkingChatIds.collectAsState()
@@ -118,8 +121,8 @@ fun AiChatImportScreen(
       ) {
         val tabLabel: (Int) -> String = { index ->
           when (index) {
-            0 -> "Chats (${importedChats.size})"
-            1 -> "Memory (${extractedConcepts.size})"
+            0 -> "Memory"
+            1 -> "Chats"
             2 -> "Coverage"
             else -> "Import"
           }
@@ -166,12 +169,7 @@ fun AiChatImportScreen(
               onClick = { selectedTab = index },
               text = {
                 Text(
-                  text = when (index) {
-                    0 -> "Chats (${importedChats.size})"
-                    1 -> "Memory (${extractedConcepts.size})"
-                    2 -> "Coverage"
-                    else -> "Import"
-                  },
+                  text = tabLabel(index),
                   fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Medium,
                   color = if (selectedTab == index) PaletteDarkText else PaletteDarkText.copy(alpha = 0.6f),
                   maxLines = 1,
@@ -180,8 +178,8 @@ fun AiChatImportScreen(
               },
               icon = {
                 when (index) {
-                  0 -> Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                  1 -> Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(18.dp))
+                  0 -> Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(18.dp))
+                  1 -> Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
                   2 -> Icon(Icons.Default.Analytics, contentDescription = null, modifier = Modifier.size(18.dp))
                   else -> Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
@@ -198,19 +196,7 @@ fun AiChatImportScreen(
         .padding(paddingValues)
     ) {
       when (selectedTab) {
-        0 -> ChatLibraryTab(
-          chats = importedChats,
-          subjects = subjects,
-          onInspect = { inspectingChat = it },
-          onEdit = { editingChat = it },
-          onMoveSubject = { movingChat = it },
-          onDelete = { viewModel.deleteImportedChat(it.id) },
-          onReprocess = { viewModel.reprocessImportedChat(it) },
-          onCheckUpdates = { viewModel.checkChatForUpdates(it) },
-          checkingIds = checkingChatIds,
-          onNavigateToImport = { selectedTab = 3 }
-        )
-        1 -> LearningMemoryTab(
+        0 -> LearningMemoryTab(
           concepts = extractedConcepts,
           subjects = subjects,
           onDrillQuiz = { viewModel.startQuizForConcept(it) },
@@ -226,7 +212,7 @@ fun AiChatImportScreen(
                 subjectId = concept.subjectId,
                 subjectName = concept.subjectName,
                 rawConversation = "Source reference: ${concept.sourceChatTitle}\nTopic: ${concept.topic} - ${concept.subtopic}\nConcept: ${concept.conceptName}\n\nDefinition:\n${concept.definition}\n\nTechnical details:\n${concept.technicalDetails}\n\nCode / formula:\n${concept.formulaOrCode}",
-                aiPlatform = "AI Chat",
+                aiPlatform = concept.tags.ifBlank { "Connected App" },
                 notes = concept.definition
               )
             }
@@ -234,11 +220,23 @@ fun AiChatImportScreen(
           onEdit = { editingConcept = it },
           onDelete = { viewModel.deleteExtractedConcept(it.id) }
         )
+        1 -> ChatLibraryTab(
+          chats = importedChats,
+          subjects = subjects,
+          onInspect = { inspectingChat = it },
+          onEdit = { editingChat = it },
+          onMoveSubject = { movingChat = it },
+          onDelete = { viewModel.deleteImportedChat(it.id) },
+          onReprocess = { viewModel.reprocessImportedChat(it) },
+          onCheckUpdates = { viewModel.checkChatForUpdates(it) },
+          checkingIds = checkingChatIds,
+          onNavigateToImport = { selectedTab = 3 }
+        )
         2 -> KnowledgeCoverageDashboardTab(
           chats = importedChats,
           concepts = extractedConcepts,
           subjects = subjects,
-          onOpenTopic = { selectedTab = 1 }
+          onOpenTopic = { selectedTab = 0 }
         )
         3 -> ImportChatTab(
           uploadSlot = { UploadDocumentCard(viewModel) },
@@ -417,55 +415,45 @@ private fun ChatLibraryTab(
       singleLine = true
     )
 
-    Spacer(modifier = Modifier.height(12.dp))
+    Spacer(modifier = Modifier.height(10.dp))
 
-    // Subject grouping filter row (hidden while "All" is the only choice)
-    if (subjectFilters.size > 1) Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      subjectFilters.forEach { subj ->
-        FilterChip(
-          selected = selectedSubjectFilter == subj,
-          onClick = { selectedSubjectFilter = subj },
-          label = { Text(subj, fontSize = 12.sp, maxLines = 1, softWrap = false) },
-          colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = PaletteDeepSage,
-            selectedLabelColor = PaletteCreamIvory,
-            containerColor = PalettePaleCeladon.copy(alpha = 0.55f),
-            labelColor = PaletteDarkText
-          ),
-          border = null,
-          shape = RoundedCornerShape(20.dp)
-        )
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val subjectOptions = remember(subjectFilters, subjects, primaryColor) {
+      subjectFilters.map { subj ->
+        if (subj == "All") DropdownOption(value = "All", label = "All subjects")
+        else {
+          val dot = subjects.firstOrNull { it.name.equals(subj, ignoreCase = true) }
+            ?.colorHex?.let(::parseHexColor) ?: primaryColor
+          DropdownOption(value = subj, label = subj, dotColor = dot)
+        }
       }
     }
-
-    Spacer(modifier = Modifier.height(8.dp))
-
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    val platformOptions = remember(platforms) {
+      platforms.map { p -> DropdownOption(value = p, label = if (p == "All") "All platforms" else p) }
+    }
+    FlowRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-      platforms.forEach { platform ->
-        FilterChip(
-          selected = selectedPlatformFilter == platform,
-          onClick = { selectedPlatformFilter = platform },
-          label = { Text(platform, fontSize = 11.sp, maxLines = 1, softWrap = false) },
-          colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = PaletteDeepSage,
-            selectedLabelColor = PaletteCreamIvory,
-            containerColor = PalettePaleCeladon.copy(alpha = 0.35f),
-            labelColor = PaletteDarkText
-          ),
-          border = null,
-          shape = RoundedCornerShape(16.dp)
+      if (subjectFilters.size > 1) {
+        FilterDropdownMenu(
+          options = subjectOptions,
+          selectedValue = selectedSubjectFilter,
+          onSelect = { selectedSubjectFilter = it },
+          placeholder = "All subjects",
+          isActive = selectedSubjectFilter != "All",
+          contentDescription = "Filter by subject"
         )
       }
+      FilterDropdownMenu(
+        options = platformOptions,
+        selectedValue = selectedPlatformFilter,
+        onSelect = { selectedPlatformFilter = it },
+        placeholder = "All platforms",
+        isActive = selectedPlatformFilter != "All",
+        contentDescription = "Filter by platform"
+      )
     }
 
     Spacer(modifier = Modifier.height(12.dp))
@@ -858,6 +846,7 @@ private fun StatPill(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
 // TAB 2: LEARNING MEMORY (CONCEPT BROWSER)
 // =========================================================================
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LearningMemoryTab(
   concepts: List<ExtractedConcept>,
@@ -927,54 +916,45 @@ private fun LearningMemoryTab(
       singleLine = true
     )
 
-    Spacer(modifier = Modifier.height(12.dp))
+    Spacer(modifier = Modifier.height(10.dp))
 
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      subjectNames.forEach { subj ->
-        FilterChip(
-          selected = selectedSubjectFilter == subj,
-          onClick = { selectedSubjectFilter = subj },
-          label = { Text(subj, fontSize = 12.sp) },
-          colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = PaletteDeepSage,
-            selectedLabelColor = PaletteCreamIvory,
-            containerColor = PalettePaleCeladon.copy(alpha = 0.5f),
-            labelColor = PaletteDarkText
-          ),
-          border = null,
-          shape = RoundedCornerShape(20.dp)
-        )
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val subjectOptions = remember(subjectNames, subjects, primaryColor) {
+      subjectNames.map { subj ->
+        if (subj == "All") DropdownOption(value = "All", label = "All subjects")
+        else {
+          val dot = subjects.firstOrNull { it.name.equals(subj, ignoreCase = true) }
+            ?.colorHex?.let(::parseHexColor) ?: primaryColor
+          DropdownOption(value = subj, label = subj, dotColor = dot)
+        }
       }
     }
-
-    Spacer(modifier = Modifier.height(8.dp))
-
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    val masteryOptions = remember(masteryFilters) {
+      masteryFilters.map { m -> DropdownOption(value = m, label = if (m == "All") "All mastery" else m) }
+    }
+    FlowRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-      masteryFilters.forEach { m ->
-        FilterChip(
-          selected = selectedMasteryFilter == m,
-          onClick = { selectedMasteryFilter = m },
-          label = { Text(m, fontSize = 11.sp) },
-          colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = PaletteDeepSage,
-            selectedLabelColor = PaletteCreamIvory,
-            containerColor = PalettePaleCeladon.copy(alpha = 0.35f),
-            labelColor = PaletteDarkText
-          ),
-          border = null,
-          shape = RoundedCornerShape(16.dp)
+      if (subjectNames.size > 1) {
+        FilterDropdownMenu(
+          options = subjectOptions,
+          selectedValue = selectedSubjectFilter,
+          onSelect = { selectedSubjectFilter = it },
+          placeholder = "All subjects",
+          isActive = selectedSubjectFilter != "All",
+          contentDescription = "Filter by subject"
         )
       }
+      FilterDropdownMenu(
+        options = masteryOptions,
+        selectedValue = selectedMasteryFilter,
+        onSelect = { selectedMasteryFilter = it },
+        placeholder = "All mastery",
+        isActive = selectedMasteryFilter != "All",
+        contentDescription = "Filter by mastery"
+      )
     }
 
     Spacer(modifier = Modifier.height(12.dp))
@@ -1006,7 +986,7 @@ private fun LearningMemoryTab(
           Spacer(modifier = Modifier.height(8.dp))
           Text(
             text = if (concepts.isEmpty())
-              "Concepts from imported chats appear here."
+              "Concepts synced from Canvas, Classroom, Moodle, scanned study files, and imported AI chats appear here automatically."
             else
               "Try adjusting your search keywords or clearing the active filters.",
             style = MaterialTheme.typography.bodyMedium,

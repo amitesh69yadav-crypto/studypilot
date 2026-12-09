@@ -158,6 +158,12 @@ fun TimetableScreen(
 ) {
   val actions = LocalPlatformActions.current
   val sessions by viewModel.sessions.collectAsState()
+  val tasks by viewModel.tasks.collectAsState()
+  val mergeCollege by viewModel.mergeCollegeTimetable.collectAsState()
+  val openCollegeTab by viewModel.openCollegeTab.collectAsState()
+  val visibleSessions = remember(sessions, mergeCollege) {
+    com.example.ui.orbit.visibleTimetableSessions(sessions, mergeCollege)
+  }
   val subjects by viewModel.subjects.collectAsState()
   val scheduleFormats by viewModel.scheduleFormats.collectAsState()
   val scheduleStatus by viewModel.scheduleStatus.collectAsState()
@@ -176,8 +182,14 @@ fun TimetableScreen(
   LaunchedEffect(externalDate) { if (externalDate != null) selectedDate = externalDate }
   val pickSelectedDate = rememberDatePicker { selectedDate = it }
 
-  // Tabs: 0: Selected Day, 1: Schedule Formats (Templates), 2: Full Agenda (All)
+  // Tabs: 0: Selected Day, 1: College Timetable, 2: Schedule Formats (Templates), 3: Full Agenda (All)
   var selectedTab by remember { mutableIntStateOf(0) }
+  LaunchedEffect(openCollegeTab) {
+    if (openCollegeTab) {
+      selectedTab = 1
+      viewModel.consumeOpenCollegeTab()
+    }
+  }
 
   var showAddDialog by remember { mutableStateOf(showAddDialogOnInit) }
   var sessionToEdit by remember { mutableStateOf<TimetableSession?>(null) }
@@ -188,8 +200,8 @@ fun TimetableScreen(
   var formatToInspect by remember { mutableStateOf<ScheduleFormat?>(null) }
   var showQuickAlarmDialog by remember { mutableStateOf(false) }
   var showHeaderCards by remember { mutableStateOf(true) }
-  val activeAlarmsCount = remember(sessions) { sessions.count { it.isAlarmEnabled } }
-  val sessionCountsByDate = remember(sessions) { sessions.groupingBy { it.date }.eachCount() }
+  val activeAlarmsCount = remember(visibleSessions) { visibleSessions.count { it.isAlarmEnabled } }
+  val sessionCountsByDate = remember(visibleSessions) { visibleSessions.groupingBy { it.date }.eachCount() }
 
   // Helpers to shift days, months, and years
   fun shiftSelectedDate(deltaDays: Int) {
@@ -226,13 +238,13 @@ fun TimetableScreen(
   }
 
   // Selected date's sessions
-  val selectedDaySessions = remember(sessions, selectedDate) {
-    sessions.filter { it.date == selectedDate }.sortedBy { it.startTime }
+  val selectedDaySessions = remember(visibleSessions, selectedDate) {
+    visibleSessions.filter { it.date == selectedDate && !it.eventKind.equals("HOLIDAY", true) }.sortedBy { it.startTime }
   }
 
   // Full agenda list
-  val agendaSessions = remember(sessions) {
-    sessions.sortedBy { it.date + it.startTime }
+  val agendaSessions = remember(visibleSessions) {
+    visibleSessions.sortedBy { it.date + it.startTime }
   }
 
   // Parsed title for current selected date
@@ -691,7 +703,8 @@ fun TimetableScreen(
 
           } // end of the standalone header
           // 3. Clean Segmented Navigation Tabs:
-          // [Day Schedule] | [Format Templates] | [Agenda (All)]
+          // [Day] | [College] | [Templates] | [All]
+          val collegeCount = remember(sessions, tasks) { buildCollegeEntries(sessions, tasks).size }
           TabRow(
             selectedTabIndex = selectedTab,
             containerColor = PaletteMintFoam,
@@ -719,7 +732,7 @@ fun TimetableScreen(
               onClick = { selectedTab = 1 },
               text = {
                 Text(
-                  "Templates (${scheduleFormats.size})",
+                  "College ($collegeCount)",
                   fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium,
                   fontSize = 11.sp,
                   color = PaletteDarkText,
@@ -733,7 +746,7 @@ fun TimetableScreen(
               onClick = { selectedTab = 2 },
               text = {
                 Text(
-                  "All (${sessions.size})",
+                  "Templates (${scheduleFormats.size})",
                   fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Medium,
                   fontSize = 11.sp,
                   color = PaletteDarkText,
@@ -742,6 +755,40 @@ fun TimetableScreen(
                 )
               }
             )
+            Tab(
+              selected = selectedTab == 3,
+              onClick = { selectedTab = 3 },
+              text = {
+                Text(
+                  "All (${visibleSessions.size})",
+                  fontWeight = if (selectedTab == 3) FontWeight.Bold else FontWeight.Medium,
+                  fontSize = 11.sp,
+                  color = PaletteDarkText,
+                  maxLines = 1,
+                  overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+              }
+            )
+          }
+          if (!embedded && selectedTab != 1) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                if (mergeCollege) "Showing merged College + Personal schedule" else "Showing My Schedule only",
+                style = MaterialTheme.typography.labelSmall,
+                color = PaletteDarkText.copy(alpha = 0.78f)
+              )
+              TextButton(
+                onClick = { viewModel.setMergeCollegeTimetable(!mergeCollege) },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+              ) {
+                Text(if (mergeCollege) "Show mine only" else "Merge college", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              }
+            }
           }
         }
       }
@@ -990,7 +1037,19 @@ fun TimetableScreen(
         }
 
         1 -> {
-          // --- TAB 1: SCHEDULE FORMATS / TEMPLATES ---
+          // --- TAB 1: COLLEGE TIMETABLE ---
+          CollegeTimetableView(
+            viewModel = viewModel,
+            sessions = sessions,
+            tasks = tasks,
+            selectedDate = selectedDate,
+            onOpenConnections = { viewModel.navigateTo(com.example.ui.viewmodel.Screen.Settings) },
+            onOpenSession = { sessionToEdit = it }
+          )
+        }
+
+        2 -> {
+          // --- TAB 2: SCHEDULE FORMATS / TEMPLATES ---
           LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
@@ -1088,8 +1147,8 @@ fun TimetableScreen(
           }
         }
 
-        2 -> {
-          // --- TAB 2: ALL EVENTS AGENDA ---
+        3 -> {
+          // --- TAB 3: ALL EVENTS AGENDA ---
           LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
@@ -1217,7 +1276,7 @@ fun TimetableScreen(
       },
       onGoToManageFormats = {
         showApplyFormatDialog = false
-        selectedTab = 1
+        selectedTab = 2
       }
     )
   }
@@ -2166,6 +2225,7 @@ fun SessionEditDialog(
   /** Start and end for a new session, e.g. from clicking an empty slot in the week grid. */
   newStartTime: String = "10:00",
   newEndTime: String = "",
+  onDelete: (() -> Unit)? = null,
   onConfirm: (TimetableSession) -> Unit
 ) {
   var selectedCategory by remember {
@@ -2500,8 +2560,15 @@ fun SessionEditDialog(
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
-        Text("Cancel", color = PaletteDarkText, fontWeight = FontWeight.Bold)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (sessionToEdit != null && onDelete != null) {
+          TextButton(onClick = onDelete) {
+            Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+          }
+        }
+        TextButton(onClick = onDismiss) {
+          Text("Cancel", color = PaletteDarkText, fontWeight = FontWeight.Bold)
+        }
       }
     },
     containerColor = com.example.ui.theme.dialogBackground(PaletteCreamIvory),

@@ -56,9 +56,9 @@ fun timeOf(minutes: Int): String {
   return "%02d:%02d".format(m / 60, m % 60)
 }
 
-/** The day's sessions as blocks, earliest first. */
+/** The day's timed sessions as blocks, earliest first (holidays are rendered as banners instead). */
 fun blocksOn(sessions: List<TimetableSession>, date: String): List<DayBlock> =
-  sessions.filter { occursOn(it, date) }.mapNotNull { s ->
+  sessions.filter { !it.eventKind.equals("HOLIDAY", true) && occursOn(it, date) }.mapNotNull { s ->
     val start = (minutesOf(s.startTime) ?: return@mapNotNull null).coerceAtMost(DAY_MINUTES - 1)
     val endRaw = minutesOf(s.endTime)
     when {
@@ -68,6 +68,33 @@ fun blocksOn(sessions: List<TimetableSession>, date: String): List<DayBlock> =
       else -> DayBlock(s, start, endRaw, isMarker = false)
     }
   }.sortedBy { it.start }
+
+/** All-day or flagged college holidays occurring on [date]. */
+fun holidaysOn(sessions: List<TimetableSession>, date: String): List<TimetableSession> =
+  sessions.filter { it.eventKind.equals("HOLIDAY", true) && occursOn(it, date) }
+
+/** Filters [sessions] based on whether only college events, merged view, or personal-only view is active. */
+fun visibleTimetableSessions(
+  sessions: List<TimetableSession>,
+  mergeCollege: Boolean,
+  collegeOnly: Boolean = false
+): List<TimetableSession> = when {
+  collegeOnly -> sessions.filter { it.isCollegeEvent }
+  mergeCollege -> sessions
+  else -> sessions.filter { !it.isCollegeEvent }
+}
+
+/** Short label for college-imported timetable events (e.g. "Exam", "Due", "Lecture", "Holiday"). */
+fun collegeEventBadge(session: TimetableSession): String? {
+  if (!session.isCollegeEvent) return null
+  return when (session.eventKind.uppercase()) {
+    "HOLIDAY" -> "Holiday"
+    "EXAM" -> "Exam"
+    "ASSIGNMENT" -> "Due"
+    "LECTURE" -> "Lecture"
+    else -> "College"
+  }
+}
 
 /**
  * Blocks for a day column in the week grid: the day's own, plus the morning part of anything that ran

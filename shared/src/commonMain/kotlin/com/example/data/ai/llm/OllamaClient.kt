@@ -25,8 +25,8 @@ class OllamaClient(
     .readTimeout(300, TimeUnit.SECONDS) // a whole quiz batch from a big model on a busy PC, not streamed
     .build(),
   private val probeHttp: OkHttpClient = OkHttpClient.Builder()
-    .connectTimeout(1500, TimeUnit.MILLISECONDS)
-    .readTimeout(3, TimeUnit.SECONDS)
+    .connectTimeout(600, TimeUnit.MILLISECONDS)
+    .readTimeout(2, TimeUnit.SECONDS)
     .build()
 ) {
 
@@ -41,7 +41,12 @@ class OllamaClient(
   /** Model to use; blank picks the first chat model installed. */
   @Volatile var preferredModel: String = ""
 
-  data class Status(val reachable: Boolean, val models: List<String>, val error: String? = null)
+  data class Status(
+    val reachable: Boolean,
+    val models: List<String>,
+    val error: String? = null,
+    val visionModels: List<String> = emptyList()
+  )
 
   private class CachedProbe(val url: String, val status: Status, val at: Long)
 
@@ -61,7 +66,21 @@ class OllamaClient(
     probeHttp.newCall(Request.Builder().url("$url/api/tags").build()).execute().use { resp ->
       if (!resp.isSuccessful) return Status(false, emptyList(), "HTTP ${resp.code}")
       val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("models") ?: JSONArray()
-      Status(true, (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank) })
+      val models = mutableListOf<String>()
+      val visionModels = mutableListOf<String>()
+      for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val name = obj.optString("name").takeIf(String::isNotBlank) ?: continue
+        models += name
+        val caps = obj.optJSONArray("capabilities")
+        val supportsVision = if (caps != null) {
+          (0 until caps.length()).any { caps.optString(it).equals("vision", ignoreCase = true) }
+        } else {
+          VISION_MODEL_NAME.containsMatchIn(name)
+        }
+        if (supportsVision) visionModels += name
+      }
+      Status(true, models, visionModels = visionModels)
     }
   } catch (e: Exception) {
     Status(false, emptyList(), e.message ?: e.javaClass.simpleName)
@@ -73,8 +92,20 @@ class OllamaClient(
     if (!status.reachable) return null
     val chatModels = status.models.filterNot { it.contains("embed", ignoreCase = true) }
     val wanted = preferredModel.trim()
+    val textFirst = chatModels.firstOrNull { it !in status.visionModels }
     return chatModels.firstOrNull { it.equals(wanted, true) || (wanted.isNotBlank() && it.startsWith("$wanted:", true)) }
+      ?: textFirst
       ?: chatModels.firstOrNull()
+  }
+
+  /** Installed vision-capable model for offline handwriting, math, and diagram reading, or null. */
+  suspend fun chosenVisionModel(): String? {
+    val st = status()
+    if (!st.reachable || st.visionModels.isEmpty()) return null
+    val wanted = preferredModel.trim()
+    return st.visionModels.firstOrNull { it.equals(wanted, true) || (wanted.isNotBlank() && it.startsWith("$wanted:", true)) }
+      ?: st.visionModels.firstOrNull { Regex(":([1-4])b\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+      ?: st.visionModels.firstOrNull()
   }
 
   suspend fun backendOrNull(): LlmBackend? {
@@ -82,34 +113,73 @@ class OllamaClient(
     return Backend(model)
   }
 
+  /** Reads rendered page/handwriting/diagram PNGs using an installed local Ollama vision model. */
+  suspend fun chatWithImages(
+    system: String,
+    prompt: String,
+    images: List<ByteArray>,
+    maxTokens: Int = 2_000
+  ): String = withContext(Dispatchers.IO) {
+    val model = chosenVisionModel() ?: throw LlmException("No vision model found in Ollama (try: ollama pull qwen2.5vl:3b)")
+    val encoded = JSONArray().apply {
+      images.forEach { put(java.util.Base64.getEncoder().encodeToString(it)) }
+    }
+    val effectivePrompt = if (model.contains("qwen3", ignoreCase = true) && !prompt.contains("/no_think")) {
+      "$prompt\n/no_think"
+    } else prompt
+    val messages = JSONArray().apply {
+      if (system.isNotBlank()) put(JSONObject().put("role", "system").put("content", system))
+      put(JSONObject().put("role", "user").put("content", effectivePrompt).put("images", encoded))
+    }
+    runWithThinkFallback(model, messages, temperature = 0.2, maxOutputTokens = maxTokens.coerceAtLeast(1_000), json = false, onPartial = null)
+  }
+
   private inner class Backend(private val model: String) : LlmBackend {
     override val label = "PC · $model"
 
     override suspend fun generate(request: LlmRequest, onPartial: ((String) -> Unit)?): String =
       withContext(Dispatchers.IO) {
-        try {
-          chat(model, request, onPartial, sendThink = true)
-        } catch (e: LlmException) {
-          // Older Ollama versions and some models reject the "think" flag; retry without it.
-          if (e.message?.contains("think", ignoreCase = true) == true) chat(model, request, onPartial, sendThink = false)
-          else throw e
+        val messages = JSONArray().apply {
+          if (request.system.isNotBlank()) put(JSONObject().put("role", "system").put("content", request.system))
+          request.turns.forEach { put(JSONObject().put("role", if (it.fromUser) "user" else "assistant").put("content", it.text)) }
         }
+        runWithThinkFallback(model, messages, request.temperature, request.maxOutputTokens, request.json, onPartial)
       }
   }
 
-  private fun chat(model: String, request: LlmRequest, onPartial: ((String) -> Unit)?, sendThink: Boolean): String {
-    val messages = JSONArray().apply {
-      if (request.system.isNotBlank()) put(JSONObject().put("role", "system").put("content", request.system))
-      request.turns.forEach { put(JSONObject().put("role", if (it.fromUser) "user" else "assistant").put("content", it.text)) }
-    }
+  private fun runWithThinkFallback(
+    model: String,
+    messages: JSONArray,
+    temperature: Double,
+    maxOutputTokens: Int,
+    json: Boolean,
+    onPartial: ((String) -> Unit)?
+  ): String = try {
+    executeChat(model, messages, temperature, maxOutputTokens, json, onPartial, sendThink = true)
+  } catch (e: LlmException) {
+    // Older Ollama versions and some models reject the "think" flag; retry without it.
+    if (e.message?.contains("think", ignoreCase = true) == true) {
+      executeChat(model, messages, temperature, maxOutputTokens, json, onPartial, sendThink = false)
+    } else throw e
+  }
+
+  private fun executeChat(
+    model: String,
+    messages: JSONArray,
+    temperature: Double,
+    maxOutputTokens: Int,
+    json: Boolean,
+    onPartial: ((String) -> Unit)?,
+    sendThink: Boolean
+  ): String {
     val body = JSONObject().apply {
       put("model", model)
       put("messages", messages)
       put("stream", onPartial != null)
       if (sendThink) put("think", false)
-      if (request.json) put("format", "json")
+      if (json) put("format", "json")
       put("keep_alive", "15m")
-      put("options", JSONObject().put("temperature", request.temperature).put("num_predict", request.maxOutputTokens).put("num_ctx", 8192))
+      put("options", JSONObject().put("temperature", temperature).put("num_predict", maxOutputTokens).put("num_ctx", 8192))
     }.toString()
 
     val call = http.newCall(
@@ -177,7 +247,11 @@ class OllamaClient(
 
   companion object {
     const val DEFAULT_PORT = 11434
-    private const val PROBE_TTL_MS = 20_000L
+    private const val PROBE_TTL_MS = 60_000L
     private val JSON = "application/json; charset=utf-8".toMediaType()
+    private val VISION_MODEL_NAME = Regex(
+      """(vision|llava|minicpm-v|moondream|pixtral|qwen[\d.]*-?vl|gemma3|internvl|bakllava|granite[\d.]*-vision)""",
+      RegexOption.IGNORE_CASE
+    )
   }
 }

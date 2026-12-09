@@ -130,8 +130,8 @@ object ChatLinkFetcher {
 
     onProgress(0.15f, "Connecting to $platform share link...")
 
-    // If testing with a sample demo link, return rich sample extraction immediately
-    if (url.contains("sample", ignoreCase = true) || url.contains("demo", ignoreCase = true) || url.contains("test", ignoreCase = true)) {
+    // Keep the dedicated sample fixture URL working for offline demo/unit tests without intercepting real links containing "test" or "demo".
+    if (url.contains("sample-dijkstra-shortest-path", ignoreCase = true)) {
       onProgress(1.0f, "Sample conversation loaded!")
       return@withContext handleFetchFailure(url, platform, "Sample demonstration session")
     }

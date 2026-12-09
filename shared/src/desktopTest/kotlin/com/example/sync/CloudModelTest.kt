@@ -42,8 +42,10 @@ class CloudModelTest {
         it.cloud.apiKey = "k"
         it.cloud.model = "llama-3.3-70b-versatile" // retired
       }
-      val reply = ai.cloud.backendOrNull()!!.generate(LlmRequest("sys", listOf(LlmTurn(true, "hi"))), null)
+      val backend = ai.cloud.backendOrNull()!!
+      val reply = backend.generate(LlmRequest("sys", listOf(LlmTurn(true, "hi"))), null)
       assertEquals("Hello from good-model", reply)
+      assertEquals("Cloud · good-model", backend.label)
       // Next time it goes straight to the working model.
       asked.clear()
       ai.cloud.backendOrNull()!!.generate(LlmRequest("sys", listOf(LlmTurn(true, "again"))), null)
