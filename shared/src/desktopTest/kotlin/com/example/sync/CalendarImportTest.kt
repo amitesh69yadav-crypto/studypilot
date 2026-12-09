@@ -38,7 +38,8 @@ class CalendarImportTest {
       val count = when (page) { 1 -> 100; 2 -> 50; else -> 0 }
       JSONArray().apply {
         repeat(count) { i ->
-          put(JSONObject().put("id", from + i).put("title", "Lecture ${from + i}").put("start_at", "${day}T09:00:00Z").put("end_at", "${day}T11:00:00Z").put("context_code", "course_5"))
+          val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() + (8L + from + i) * 86_400_000L))
+          put(JSONObject().put("id", from + i).put("title", "Lecture ${from + i}").put("start_at", "${d}T09:00:00Z").put("end_at", "${d}T11:00:00Z").put("context_code", "course_5"))
         }
       }.toString()
     }
@@ -51,17 +52,44 @@ class CalendarImportTest {
     server.start()
     try {
       val course = CanvasSource("http://127.0.0.1:${server.address.port}", "tok").courses().single()
-      val lectures = course.events.filter { it.title.startsWith("Lecture ") }
+      val lectures = course.events.filter { ":cal:" in it.uid }
       assertEquals(150, lectures.size, "every page of calendar events")
       assertEquals(listOf("1", "2"), pagesAsked)
       // The assignment once (from the assignments list), not again from the calendar.
       assertEquals(1, course.assignments.size)
-      // The announcement gives the exam, titled by the announcement; its sentences aren't lectures.
+      // The announcement gives the exam and the lecture it mentions, named after the announcement,
+      // never a sentence of it.
       val fromAnnouncement = course.events.filter { it.uid.contains(":ann:") }
-      assertTrue(fromAnnouncement.isNotEmpty() && fromAnnouncement.all { it.title == "Exam info" && it.kind == "EXAM" }, fromAnnouncement.toString())
+      assertTrue(fromAnnouncement.any { it.kind == "EXAM" && it.title == "Exam info" }, fromAnnouncement.toString())
+      assertTrue(fromAnnouncement.none { it.title.startsWith("So that") }, fromAnnouncement.toString())
     } finally {
       server.stop(0)
     }
+  }
+
+  @Test
+  fun lecturesFromSeveralSourcesAreCombinedAndWeeklyGapsFilled() {
+    fun lec(uid: String, date: String, start: String, end: String, title: String, room: String = "Canvas") =
+      com.example.data.connect.LmsCalendarItem(uid = uid, title = title, kind = "LECTURE", date = date, startTime = start, endTime = end, location = room, description = title)
+    val events = listOf(
+      // The same Monday lecture from the course page's table and from an announcement.
+      lec("canvas:1:pg:calendar:tbl:1:2026-10-05", "2026-10-05", "13:00", "17:00", "Networking fundamentals", "E.0.04"),
+      lec("canvas:1:ann:0:txt:3:2026-10-05", "2026-10-05", "13:00", "14:00", "Lecture · First session"),
+      lec("canvas:1:pg:calendar:tbl:2:2026-10-12", "2026-10-12", "13:00", "17:00", "Communication theory", "E.0.04"),
+      // 19 October isn't listed anywhere.
+      lec("canvas:1:pg:calendar:tbl:4:2026-10-26", "2026-10-26", "13:00", "17:00", "Wireless networks", "E.0.04"),
+      com.example.data.connect.LmsCalendarItem(uid = "x", title = "Report", kind = "ASSIGNMENT", date = "2026-10-20")
+    )
+    val out = com.example.data.connect.AcademicClassifier.combineLectures(events)
+    val lectures = out.filter { it.kind == "LECTURE" }.sortedBy { it.date }
+    assertEquals(listOf("2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26"), lectures.map { it.date })
+    val first = lectures.first()
+    assertEquals(Triple("Networking fundamentals", "13:00", "17:00"), Triple(first.title, first.startTime, first.endTime))
+    assertEquals("E.0.04", first.location)
+    assertTrue("First session" in first.description, "details from both sources are kept")
+    assertEquals("Lecture (expected)", lectures[2].title)
+    assertEquals("E.0.04", lectures[2].location)
+    assertEquals(1, out.count { it.kind == "ASSIGNMENT" })
   }
 
   @Test

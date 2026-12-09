@@ -334,6 +334,18 @@ class CanvasSource(baseUrl: String, private val token: String) : LmsSource {
           }
         }
 
+        // Modules ("Week 3 – 5 October", "Lecture 4 (12/10)"): each week's lecture date.
+        runCatching {
+          val mods = list("courses/$id/modules?include[]=items&per_page=50")
+          for (m in 0 until mods.length()) {
+            val mod = mods.optJSONObject(m) ?: continue
+            val items = mod.optJSONArray("items")
+            val lines = listOf(mod.optString("name")) + (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it)?.optString("title") }
+            events += AcademicClassifier.extractEventsFromText(lines.joinToString("\n"), "canvas:$id:mod:$m", mod.optString("name").ifBlank { courseName }, allowLectures = true)
+              .filter { it.kind != "ASSIGNMENT" }
+          }
+        }
+
         // Announcements (often carry exam schedule notices, holidays, and class cancellations)
         runCatching {
           val ann = list("courses/$id/discussion_topics?only_announcements=true&per_page=15")
@@ -341,11 +353,17 @@ class CanvasSource(baseUrl: String, private val token: String) : LmsSource {
             val aObj = ann.optJSONObject(i) ?: continue
             val annTitle = aObj.optString("title", "Announcement")
             val msg = Html.toText(aObj.optString("message"))
-            // Announcements: only exams, holidays and cancellations (lectures come from the timetable,
-            // assignments from the assignments list), named after the announcement, not a sentence of it.
             events += AcademicClassifier.extractEventsFromText("$annTitle\n$msg", "canvas:$id:ann:$i", annTitle)
-              .filter { it.kind == "EXAM" || it.kind == "HOLIDAY" || CANCELLED.containsMatchIn(it.description) }
-              .map { it.copy(title = annTitle.take(110), kind = if (it.kind == "LECTURE" || it.kind == "ASSIGNMENT") "EVENT" else it.kind) }
+              // Assignments come from the assignments list; lecture dates and exams are kept, named after
+              // the announcement rather than a sentence of it.
+              .filter { it.kind != "ASSIGNMENT" }
+              .map { e ->
+                when {
+                  CANCELLED.containsMatchIn(e.description) -> e.copy(title = "Cancelled: ${annTitle.take(90)}", kind = "EVENT")
+                  e.kind == "LECTURE" -> e.copy(title = "Lecture · ${annTitle.take(90)}")
+                  else -> e.copy(title = annTitle.take(110))
+                }
+              }
           }
         }
 
@@ -379,7 +397,7 @@ class CanvasSource(baseUrl: String, private val token: String) : LmsSource {
           code = c.optString("course_code").trim(),
           topics = topics,
           assignments = assignments,
-          events = events.distinctBy { it.uid },
+          events = AcademicClassifier.combineLectures(events.distinctBy { it.uid }),
           files = files.distinctBy { it.externalId }
         )
       }
@@ -526,7 +544,7 @@ class MoodleSource(baseUrl: String, private val token: String) : LmsSource {
         code = c.optString("shortname").trim(),
         topics = topics,
         assignments = rawAssigns.map { it.first },
-        events = events.distinctBy { it.uid },
+        events = AcademicClassifier.combineLectures(events.distinctBy { it.uid }),
         files = files.distinctBy { it.externalId }
       )
     }
@@ -604,7 +622,7 @@ class ClassroomSource(private val accessToken: String) : LmsSource {
         code = c.optString("section").trim(),
         topics = topics,
         assignments = work,
-        events = events.distinctBy { it.uid },
+        events = AcademicClassifier.combineLectures(events.distinctBy { it.uid }),
         files = files.distinctBy { it.externalId }
       )
     }

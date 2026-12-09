@@ -493,6 +493,8 @@ object AcademicClassifier {
         HOLIDAY_REGEX.containsMatchIn(context) -> "HOLIDAY"
         EXAM_REGEX.containsMatchIn(context) -> "EXAM"
         ASSIGNMENT_REGEX.containsMatchIn(context) -> "ASSIGNMENT"
+        // A dated line on an exam page ("Exam organisation") is about the exam, not a lecture.
+        EXAM_REGEX.containsMatchIn(defaultTitle) && !LECTURE_REGEX.containsMatchIn(context) -> "EXAM"
         isScheduleDoc || (times != null && LECTURE_REGEX.containsMatchIn(context)) -> "LECTURE"
         else -> null
       } ?: return@forEachIndexed
@@ -803,5 +805,87 @@ object AcademicClassifier {
     val unparsedText = lines.filterIndexed { i, _ -> i !in matchedIndices }.joinToString("\n")
     val merged = out + extractEventsFromText(unparsedText, uidPrefix, defaultCourseName, allowLectures = true)
     return merged.distinctBy { it.date + "|" + it.startTime + "|" + it.kind + "|" + it.title.lowercase() }
+  }
+
+  // --- Lectures from everything a course mentions ---
+
+  /**
+   * One course's lectures from all its sources (calendar, syllabus and page tables, modules,
+   * announcements), combined: entries on the same day at overlapping times (or one with a time and
+   * one without) become one lecture, keeping the best title, the room and all details. When at least
+   * three lectures share a weekday and time, the weeks between the first and last of them that have
+   * no lecture get an "expected" one (a weekly class the course didn't list every time). Other kinds
+   * of events pass through unchanged.
+   */
+  fun combineLectures(events: List<LmsCalendarItem>): List<LmsCalendarItem> {
+    val (lectures, others) = events.partition { it.kind == "LECTURE" }
+    if (lectures.isEmpty()) return events
+    fun minutes(t: String) = t.split(':').let { p -> (p.getOrNull(0)?.toIntOrNull() ?: return@let null) * 60 + (p.getOrNull(1)?.toIntOrNull() ?: 0) }
+    fun rank(e: LmsCalendarItem) = when {
+      ":pg:" in e.uid || ":syl" in e.uid || ":cal:" in e.uid -> 0
+      ":mod:" in e.uid -> 1
+      else -> 2
+    }
+    fun realRoom(l: String) = l.isNotBlank() && !l.equals("Canvas", true) && !l.equals("Moodle", true) && !l.equals("Classroom", true)
+
+    val merged = mutableListOf<LmsCalendarItem>()
+    for ((_, sameDay) in lectures.groupBy { it.date }) {
+      val clusters = mutableListOf<MutableList<LmsCalendarItem>>()
+      for (e in sameDay.sortedWith(compareBy({ it.startTime.isBlank() }, { it.startTime }))) {
+        val s = minutes(e.startTime)
+        val en = minutes(e.endTime) ?: s?.plus(60)
+        val home = clusters.firstOrNull { c ->
+          c.any { o ->
+            val os = minutes(o.startTime)
+            val oe = minutes(o.endTime) ?: os?.plus(60)
+            s == null || os == null || (s < (oe ?: os) && os < (en ?: s))
+          }
+        }
+        if (home != null) home += e else clusters += mutableListOf(e)
+      }
+      for (c in clusters) {
+        val best = c.minWith(compareBy({ rank(it) }, { it.startTime.isBlank() }))
+        val timed = c.filter { it.startTime.isNotBlank() }
+        val start = timed.mapNotNull { e -> minutes(e.startTime)?.let { it to e.startTime } }.minByOrNull { it.first }?.second ?: ""
+        val end = timed.mapNotNull { e -> minutes(e.endTime)?.let { it to e.endTime } }.maxByOrNull { it.first }?.second ?: ""
+        merged += best.copy(
+          startTime = start,
+          endTime = end,
+          allDay = start.isBlank(),
+          location = c.map { it.location }.firstOrNull { realRoom(it) } ?: best.location,
+          description = c.map { it.description }.filter { it.isNotBlank() }.distinct().joinToString("\n\n").take(1500)
+        )
+      }
+    }
+
+    // A weekly class: the weeks between its first and last listed lecture that have none.
+    val expected = mutableListOf<LmsCalendarItem>()
+    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+    val byPattern = merged.filter { it.startTime.isNotBlank() }.groupBy { e ->
+      val cal = java.util.Calendar.getInstance().apply { time = fmt.parse(e.date)!! }
+      Triple(cal.get(java.util.Calendar.DAY_OF_WEEK), e.startTime, e.endTime)
+    }
+    val lectureWeeks = merged.map { e -> java.util.Calendar.getInstance().apply { time = fmt.parse(e.date)!! }.let { it.get(java.util.Calendar.YEAR) * 100 + it.get(java.util.Calendar.WEEK_OF_YEAR) } }.toSet()
+    for ((_, series) in byPattern) {
+      if (series.size < 3) continue
+      val sorted = series.sortedBy { it.date }
+      val cal = java.util.Calendar.getInstance().apply { time = fmt.parse(sorted.first().date)!! }
+      val last = sorted.last().date
+      val template = sorted.first()
+      while (true) {
+        cal.add(java.util.Calendar.DAY_OF_YEAR, 7)
+        val d = fmt.format(cal.time)
+        if (d >= last) break
+        val week = cal.get(java.util.Calendar.YEAR) * 100 + cal.get(java.util.Calendar.WEEK_OF_YEAR)
+        if (week in lectureWeeks) continue
+        expected += template.copy(
+          uid = template.uid.substringBefore(":txt:") + ":expected:$d",
+          title = "Lecture (expected)",
+          date = d,
+          description = "Expected: this course has a lecture on this weekday and time most weeks. Check your official timetable."
+        )
+      }
+    }
+    return others + merged + expected
   }
 }
