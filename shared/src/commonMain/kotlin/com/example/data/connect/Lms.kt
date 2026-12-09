@@ -260,6 +260,8 @@ class CanvasSource(baseUrl: String, private val token: String) : LmsSource {
         fun processPageHtml(pageTitle: String, slugKey: String, bodyHtml: String) {
           val plain = Html.toText(bodyHtml)
           if (plain.length > 40) topics += LmsTopic(pageTitle, plain)
+          // Another group's schedule ("Calendar work students"): kept as a page, not put on the calendar.
+          if (AcademicClassifier.WORK_STUDENTS_RE.containsMatchIn(pageTitle) || AcademicClassifier.WORK_STUDENTS_RE.containsMatchIn(slugKey)) return
           val isSchedulePage = schedulePageRe.containsMatchIn(pageTitle) || schedulePageRe.containsMatchIn(slugKey)
           val tableEvents = AcademicClassifier.extractEventsFromHtmlTables(bodyHtml, "canvas:$id:pg:$slugKey", courseName)
           events += tableEvents
@@ -358,10 +360,13 @@ class CanvasSource(baseUrl: String, private val token: String) : LmsSource {
               // the announcement rather than a sentence of it.
               .filter { it.kind != "ASSIGNMENT" }
               .map { e ->
+                // The whole announcement goes along, so a later step can see what it changes (moved
+                // "from Thursday", a new room, a cancellation).
+                val whole = (annTitle + "\n" + msg).take(1500)
                 when {
-                  CANCELLED.containsMatchIn(e.description) -> e.copy(title = "Cancelled: ${annTitle.take(90)}", kind = "EVENT")
-                  e.kind == "LECTURE" -> e.copy(title = "Lecture · ${annTitle.take(90)}")
-                  else -> e.copy(title = annTitle.take(110))
+                  CANCELLED.containsMatchIn(e.description) -> e.copy(title = "Cancelled: ${annTitle.take(90)}", kind = "EVENT", description = whole)
+                  e.kind == "LECTURE" -> e.copy(title = "Lecture · ${annTitle.take(90)}", description = whole)
+                  else -> e.copy(title = annTitle.take(110), description = whole)
                 }
               }
           }

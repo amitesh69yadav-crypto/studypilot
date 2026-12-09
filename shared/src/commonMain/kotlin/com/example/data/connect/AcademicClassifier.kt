@@ -310,11 +310,27 @@ object AcademicClassifier {
   }
 
   private val TIME_RANGE_RE = Regex(
-    """\b(\d{1,2})[:h.](\d{2})\s*(?:-|–|—|to)\s*(\d{1,2})[:h.](\d{2})\b""",
+    // "9:00 - 12:00", "09:00 to 12:00", "7:00 p.m. to 10:00 p.m." (groups: start h, m, am/pm, end h, m, am/pm).
+    """\b(\d{1,2})[:h.](\d{2})(?!\d)\s*(?:([ap])\.?\s?m\.?\s*)?(?:-|–|—|to|tot)\s*(\d{1,2})[:h.](\d{2})(?!\d)(?:\s*([ap])\.?\s?m\b\.?)?""",
     RegexOption.IGNORE_CASE
   )
   private val SINGLE_CLOCK_RE = Regex("""\b(\d{1,2}):(\d{2})(?:\s*(AM|PM))?\b""", RegexOption.IGNORE_CASE)
+  /** Another group's schedule: working students ("werkstudenten"), evening or part-time classes. */
+  val WORK_STUDENTS_RE = Regex("""(?i)work(ing)?[- ]?students?|werkstudent|evening (students|classes)|part[- ]time students""")
+  private val WORK_STUDENT_SECTION_RE = Regex("""(?is)<h[1-6][^>]*>(?:(?!</h[1-6]).)*(work(ing)?[- ]?students?|werkstudent|part[- ]time students)(?:(?!</h[1-6]).)*</h[1-6]>.*?(?=<h[1-6]|$)""")
   private val ISO_DATE_RE = Regex("""\b(20\d{2}-\d{2}-\d{2})\b""")
+  /** "21/09" or "Mon 21/09" (day/month, no year), never part of a longer number like 21/09/2026 or 1/2/3. */
+  private val DAY_MONTH_RE = Regex("""(?<![\d/.])(\d{1,2})/(\d{1,2})(?![\d/])""")
+
+  /**
+   * The year of a day and month without one, in the current academic year: September to December
+   * in the year it starts, January to August in the next.
+   */
+  private fun academicYearFor(month: Int): Int {
+    val now = Calendar.getInstance()
+    val start = if (now.get(Calendar.MONTH) + 1 >= 8) now.get(Calendar.YEAR) else now.get(Calendar.YEAR) - 1
+    return if (month >= 8) start else start + 1
+  }
   private val EURO_DATE_RE = Regex("""\b(\d{1,2})[/.\-](\d{1,2})[/.\-](20\d{2}|\d{2})\b""")
   private val MONTH_NAME_RE = Regex(
     """(?i)\b(?:(\d{1,2})(?:st|nd|rd|th)?\s+)?(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?:\s+(\d{1,2})(?:st|nd|rd|th)?)?(?:,?\s*(20\d{2}))?\b"""
@@ -338,6 +354,11 @@ object AcademicClassifier {
       }
       if (day in 1..31 && month in 1..12) return "%04d-%02d-%02d".format(yr, month, day)
     }
+    DAY_MONTH_RE.find(line)?.let { m ->
+      val day = m.groupValues[1].toIntOrNull() ?: return@let
+      val month = m.groupValues[2].toIntOrNull() ?: return@let
+      if (day in 1..31 && month in 1..12) return "%04d-%02d-%02d".format(academicYearFor(month), month, day)
+    }
     MONTH_NAME_RE.find(line)?.let { m ->
       val preDay = m.groupValues[1].toIntOrNull()
       val postDay = m.groupValues[3].toIntOrNull()
@@ -353,10 +374,23 @@ object AcademicClassifier {
 
   private fun parseTimeRangeOrClock(text: String): Pair<String, String>? {
     TIME_RANGE_RE.find(text)?.let { m ->
-      val sh = m.groupValues[1].toIntOrNull()?.coerceIn(0, 23) ?: return@let
+      // a.m./p.m. on either end ("7:00 to 10:00 p.m." is both in the evening).
+      val endHalf = m.groupValues[6].lowercase()
+      // "7:00 to 10:00 p.m." shares the p.m.; "11:00 to 1:00 p.m." starts in the morning.
+      val startHalf = m.groupValues[3].lowercase().ifBlank {
+        val s12 = m.groupValues[1].toIntOrNull() ?: 0
+        val e12 = m.groupValues[4].toIntOrNull() ?: 0
+        if (s12 <= e12 && e12 != 12) endHalf else ""
+      }
+      fun hour24(h: Int, half: String) = when {
+        half == "p" && h < 12 -> h + 12
+        half == "a" && h == 12 -> 0
+        else -> h
+      }
+      val sh = hour24(m.groupValues[1].toIntOrNull() ?: return@let, startHalf).coerceIn(0, 23)
       val sm = m.groupValues[2].toIntOrNull()?.coerceIn(0, 59) ?: 0
-      val eh = m.groupValues[3].toIntOrNull()?.coerceIn(0, 23) ?: return@let
-      val em = m.groupValues[4].toIntOrNull()?.coerceIn(0, 59) ?: 0
+      val eh = hour24(m.groupValues[4].toIntOrNull() ?: return@let, endHalf).coerceIn(0, 23)
+      val em = m.groupValues[5].toIntOrNull()?.coerceIn(0, 59) ?: 0
       return "%02d:%02d".format(sh, sm) to "%02d:%02d".format(eh, em)
     }
     SINGLE_CLOCK_RE.find(text)?.let { m ->
@@ -379,8 +413,10 @@ object AcademicClassifier {
     ).replace(Regex("\\s+"), " ").trim()
 
   /**
-   * Parses HTML schedule/timetable tables (like Canvas "Calendar" / "Lesson overview" pages with
-   * Week | Date/Hour | Location | Description columns) into structured lectures, exams, assignments, and holidays.
+   * Parses HTML schedule tables (Canvas "Calendar" / "Lesson overview" pages with Week | Date/Hour |
+   * Location | Description columns) into lectures, exams, assignments and holidays. Copes with what
+   * real pages do: a Week cell spanning several rows (later rows have fewer cells), dates without a
+   * year ("Mon 21/09"), the time on its own line ("09:00 to 12:00"), and descriptions in lists.
    */
   fun extractEventsFromHtmlTables(
     html: String?,
@@ -389,21 +425,27 @@ object AcademicClassifier {
   ): List<LmsCalendarItem> {
     if (html.isNullOrBlank() || !html.contains("<tr", ignoreCase = true)) return emptyList()
     val fallbackYear = Calendar.getInstance().get(Calendar.YEAR)
+    // A page may hold another group's schedule too (working students, evening classes): leave out a
+    // section from its heading to the next heading.
+    val ownHtml = WORK_STUDENT_SECTION_RE.replace(html, "")
     val rowRe = Regex("(?is)<tr[^>]*>(.*?)</tr>")
     val cellRe = Regex("(?is)<t[hd][^>]*>(.*?)</t[hd]>")
 
+    var headerCount = 0
     var dateCol = -1
     var locCol = -1
     var descCol = -1
     val out = mutableListOf<LmsCalendarItem>()
 
-    rowRe.findAll(html).forEachIndexed { rIdx, rowMatch ->
-      val cells = cellRe.findAll(rowMatch.groupValues[1]).map { stripCellHtml(it.groupValues[1]) }.toList()
+    rowRe.findAll(ownHtml).forEachIndexed { rIdx, rowMatch ->
+      val rawCells = cellRe.findAll(rowMatch.groupValues[1]).map { it.groupValues[1] }.toList()
+      val cells = rawCells.map { stripCellHtml(it) }
       if (cells.isEmpty()) return@forEachIndexed
 
       val isHeader = rowMatch.groupValues[1].contains("<th", ignoreCase = true) ||
         (dateCol < 0 && cells.any { Regex("(?i)\\b(date|datum|hour|time)\\b").containsMatchIn(it) })
       if (isHeader) {
+        headerCount = cells.size
         cells.forEachIndexed { i, h ->
           if (dateCol < 0 && Regex("(?i)\\b(date|datum|hour|time|when)\\b").containsMatchIn(h)) dateCol = i
           if (locCol < 0 && Regex("(?i)\\b(location|room|lokaal|campus|hall|place)\\b").containsMatchIn(h)) locCol = i
@@ -412,7 +454,11 @@ object AcademicClassifier {
         return@forEachIndexed
       }
 
-      val dateCellIdx = dateCol.takeIf { it in cells.indices }
+      // A cell spanning rows above (e.g. "Week") leaves this row short: its columns shift left.
+      val shift = if (headerCount > cells.size) headerCount - cells.size else 0
+      fun col(c: Int) = (c - shift).takeIf { c >= 0 && it in cells.indices }
+
+      val dateCellIdx = col(dateCol)?.takeIf { parseDateInText(cells[it], fallbackYear) != null }
         ?: cells.indexOfFirst { parseDateInText(it, fallbackYear) != null }
       if (dateCellIdx !in cells.indices) return@forEachIndexed
 
@@ -420,47 +466,64 @@ object AcademicClassifier {
       val times = parseTimeRangeOrClock(cells[dateCellIdx])
         ?: cells.firstNotNullOfOrNull { parseTimeRangeOrClock(it) }
 
-      val location = locCol.takeIf { it in cells.indices && it != dateCellIdx }?.let { cells[it] }
-        ?: cells.firstOrNull { c ->
-          c.isNotBlank() && parseDateInText(c, fallbackYear) == null &&
-            Regex("(?i)\\b(campus|room|hall|auditorium|building|online|teams|zoom)\\b|\\b[A-Z]\\.?\\d+\\.\\d+\\b").containsMatchIn(c)
-        }.orEmpty()
+      val looksLikePlace = Regex("(?i)\\b(campus|room|hall|auditorium|building|online|teams|zoom|aula|lokaal)\\b|\\b[A-Z]\\.?\\s?\\d+\\.\\d+\\b")
+      val location = col(locCol)?.takeIf { it != dateCellIdx }?.let { cells[it] }?.takeIf { it.isNotBlank() }
+        ?: cells.firstOrNull { c -> c.isNotBlank() && parseDateInText(c, fallbackYear) == null && c.length < 60 && looksLikePlace.containsMatchIn(c) }.orEmpty()
 
-      val nonTrivialCells = cells.filterIndexed { i, c ->
-        i != dateCellIdx && i != locCol && c.isNotBlank() && !Regex("^\\d{1,2}$").matches(c.trim())
-      }
-      val rawTitle = descCol.takeIf { it in cells.indices }?.let { cells[it] }?.takeIf { it.isNotBlank() }
-        ?: nonTrivialCells.maxByOrNull { it.length }
-        ?: "$courseName Lecture"
+      // The description: its column, else the longest other cell (never the date, place or week number).
+      val descIdx = col(descCol)?.takeIf { it != dateCellIdx && cells[it].isNotBlank() }
+      val descHtml = descIdx?.let { rawCells[it] }
+      val description = descIdx?.let { cells[it] }
+        ?: cells.filterIndexed { i, c -> i != dateCellIdx && c != location && c.isNotBlank() && !Regex("^\\d{1,2}$").matches(c.trim()) }
+          .maxByOrNull { it.length }
+        ?: ""
+      val title = titleFromCell(descHtml, description).ifBlank { "$courseName lecture" }
 
       val rowJoined = cells.filter { it.isNotBlank() }.joinToString(" · ")
+      val classMarker = Regex("(?i)\\b(HOC|WPO|lecture|lesson|class|seminar|tutorial|exercise session|practical|practicum|lab|werkcollege|hoorcollege|oefenzitting)\\s*\\d*")
       val kind = when {
-        HOLIDAY_REGEX.containsMatchIn(rowJoined) -> "HOLIDAY"
-        EXAM_REGEX.containsMatchIn(rowJoined) -> "EXAM"
-        ASSIGNMENT_REGEX.containsMatchIn(rowJoined) -> "ASSIGNMENT"
+        Regex("(?i)\\bno (class|classes|lecture|lesson)\\b|geen (les|college)").containsMatchIn(rowJoined) ->
+          if (HOLIDAY_REGEX.containsMatchIn(rowJoined)) "HOLIDAY" else "EVENT"
+        HOLIDAY_REGEX.containsMatchIn(description) && !classMarker.containsMatchIn(description) -> "HOLIDAY"
+        // The description says what it is: a class ("HOC 4: … [the exam project]") stays a class.
+        classMarker.containsMatchIn(description) -> "LECTURE"
+        EXAM_REGEX.containsMatchIn(description) -> "EXAM"
+        ASSIGNMENT_REGEX.containsMatchIn(description) -> "ASSIGNMENT"
         else -> "LECTURE"
       }
-
-      val cleanTitle = rawTitle
-        .replace(Regex("(?i)^Concepts:\\s*"), "")
-        .take(120)
-        .ifBlank { "$courseName Lecture" }
       val st = if (kind == "HOLIDAY") "" else (times?.first ?: "")
       val et = if (kind == "HOLIDAY") "" else (times?.second ?: "")
 
       out += LmsCalendarItem(
         uid = "$uidPrefix:tbl:$rIdx:$date",
-        title = cleanTitle,
+        title = if (kind == "EVENT") "No class: ${title.take(100)}" else title,
         kind = kind,
         date = date,
         startTime = st,
         endTime = et,
         location = location.take(80),
-        description = rowJoined.take(600),
+        description = rowJoined.take(800),
         allDay = st.isBlank()
       )
     }
     return out.distinctBy { it.date + "|" + it.startTime + "|" + it.title.lowercase() }
+  }
+
+  /**
+   * A short title from a description cell: its first line ("HOC 1:") followed by the points under
+   * it ("HOC 1: Preliminaries and background, Hello World, variables and types"), at most 120 characters.
+   */
+  private fun titleFromCell(cellHtml: String?, flat: String): String {
+    val lines = if (cellHtml != null) {
+      Html.toText(cellHtml.replace(Regex("(?i)<br\\s*/?>|</p>|</div>|</li>"), "\n"))
+        .lines().map { it.trim().trimStart('-', '•', '·', '*', ' ') }.filter { it.isNotBlank() }
+    } else listOf(flat)
+    if (lines.isEmpty()) return flat.take(120)
+    val head = lines.first().trimEnd(':').replace(Regex("""(?i)^Concepts:\s*"""), "")
+    val rest = lines.drop(1)
+    val joiner = if (head.endsWith('.') || head.endsWith(')')) " " else ": "
+    val text = if (rest.isEmpty()) head else head + joiner + rest.joinToString(", ")
+    return text.replace(Regex("\\s+"), " ").take(120).trim()
   }
 
   /**
@@ -485,9 +548,14 @@ object AcademicClassifier {
       if (line.length < 8 || DATE_RANGE_BANNER_RE.matches(line)) return@forEachIndexed
       val date = parseDateInText(line, currentYear) ?: return@forEachIndexed
 
-      val nextLine = lines.getOrNull(idx + 1)?.trim().orEmpty()
-      val times = parseTimeRangeOrClock(line) ?: parseTimeRangeOrClock(nextLine)
+      // The lines after it (blank ones skipped): the time, the place and what the class is about.
+      val after = lines.drop(idx + 1).take(8).map { it.trim() }.filter { it.isNotBlank() }.takeWhile { parseDateInText(it, currentYear) == null }
+      val nextLine = after.firstOrNull().orEmpty()
+      val times = parseTimeRangeOrClock(line) ?: after.take(2).firstNotNullOfOrNull { parseTimeRangeOrClock(it) }
       val context = if (times != null && parseTimeRangeOrClock(line) == null && nextLine.isNotBlank()) "$line · $nextLine" else line
+      val about = after.map { it.trimStart('-', '•', '·', '*', ' ') }.filter { l ->
+        parseTimeRangeOrClock(l) == null && !Regex("""(?i)^(on campus|online|campus\b.*|room\b.*|[A-Z]\.?\s?\d+\.\d+)$""").matches(l)
+      }.take(4)
 
       val kind = when {
         HOLIDAY_REGEX.containsMatchIn(context) -> "HOLIDAY"
@@ -499,11 +567,15 @@ object AcademicClassifier {
         else -> null
       } ?: return@forEachIndexed
 
-      val cleanTitle = line
+      val lineTitle = line
         .replace(ISO_DATE_RE, "")
         .replace(EURO_DATE_RE, "")
+        .replace(DAY_MONTH_RE, "")
         .replace(TIME_RANGE_RE, "")
-        .trim(' ', '|', '-', '·', ':')
+        .replace(Regex("""(?i)^(mon|tue|wed|thu|fri|sat|sun|ma|di|wo|do|vr|za|zo)[a-z]*\.?\b"""), "")
+        .trim(' ', '|', '-', '·', ':', ',')
+      // Only a date on the line ("Mon 21/09"): the class is described on the lines below it.
+      val cleanTitle = (if (lineTitle.length >= 4) lineTitle else about.joinToString(" ").trim())
         .take(110)
         .ifBlank { defaultTitle }
 
@@ -858,7 +930,8 @@ object AcademicClassifier {
       }
     }
 
-    // A weekly class: the weeks between its first and last listed lecture that have none.
+    // A weekly class: the weeks between its first and last listed lecture that have none (counted
+    // before announcements cancel or move any, so a cancelled week isn't filled back in).
     val expected = mutableListOf<LmsCalendarItem>()
     val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
     val byPattern = merged.filter { it.startTime.isNotBlank() }.groupBy { e ->
@@ -886,6 +959,57 @@ object AcademicClassifier {
         )
       }
     }
-    return others + merged + expected
+    return applyAnnouncements(others + merged) + expected
+  }
+
+  private val MOVED_RE = Regex("""(?i)\b(moved|rescheduled|postponed|instead of|in plaats van|verplaatst|uitgesteld|verschoven)\b""")
+  private val CANCEL_RE = Regex("""(?i)\b(cancel+ed|cancel+ation|no (class|classes|lecture|lesson)|geen (les|college)|afgelast|vervalt)\b""")
+  private val ROOM_RE = Regex("""(?i)\b(room|lokaal|location|locatie|aula)\b[^.\n]{0,40}?\b([A-Z]\.?\s?\d{1,2}\.\d{1,3}|[A-Z]\s\d\.\d{1,3})\b""")
+  private val WEEKDAY_NAMES = mapOf(
+    "monday" to java.util.Calendar.MONDAY, "tuesday" to java.util.Calendar.TUESDAY, "wednesday" to java.util.Calendar.WEDNESDAY,
+    "thursday" to java.util.Calendar.THURSDAY, "friday" to java.util.Calendar.FRIDAY,
+    "maandag" to java.util.Calendar.MONDAY, "dinsdag" to java.util.Calendar.TUESDAY, "woensdag" to java.util.Calendar.WEDNESDAY,
+    "donderdag" to java.util.Calendar.THURSDAY, "vrijdag" to java.util.Calendar.FRIDAY
+  )
+
+  /**
+   * Announcements are the newest word on a course's classes, so they change what the calendar,
+   * pages and tables said: a cancelled class shows as cancelled, a moved one leaves its old day
+   * (named by date or weekday, "moved from Thursday to Wednesday"), and a room change gives that
+   * day's class its new room.
+   */
+  fun applyAnnouncements(events: List<LmsCalendarItem>): List<LmsCalendarItem> {
+    val fromAnnouncements = events.filter { ":ann:" in it.uid }
+    if (fromAnnouncements.isEmpty()) return events
+    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+    fun cal(d: String) = java.util.Calendar.getInstance().apply { time = fmt.parse(d)!! }
+    fun sameWeek(a: String, b: String) = cal(a).let { x -> cal(b).let { y -> x.get(java.util.Calendar.YEAR) == y.get(java.util.Calendar.YEAR) && x.get(java.util.Calendar.WEEK_OF_YEAR) == y.get(java.util.Calendar.WEEK_OF_YEAR) } }
+    var out = events
+    for (a in fromAnnouncements) {
+      val text = a.title + "\n" + a.description
+      when {
+        CANCEL_RE.containsMatchIn(text) -> out = out.map { e ->
+          if (e.kind == "LECTURE" && e.date == a.date && ":ann:" !in e.uid) e.copy(kind = "EVENT", title = "Cancelled: ${e.title}".take(120), description = (text + "\n\n" + e.description).take(1500))
+          else e
+        }
+        MOVED_RE.containsMatchIn(text) && a.kind == "LECTURE" -> {
+          // The old day: a date mentioned before the new one, or "from <weekday>" in the same week.
+          val oldDates = Regex("""\b(\d{1,2})/(\d{1,2})\b""").findAll(text).mapNotNull { m ->
+            val d = m.groupValues[1].toInt(); val mo = m.groupValues[2].toInt()
+            if (d in 1..31 && mo in 1..12) "%s-%02d-%02d".format(a.date.take(4), mo, d) else null
+          }.filter { it != a.date }.toSet()
+          val oldWeekdays = WEEKDAY_NAMES.filterKeys { w -> Regex("""(?i)\bfrom (the )?$w|\bvan $w|\b$w\b(?=[^.]*\b(to|naar)\b)""").containsMatchIn(text) }.values.toSet()
+          out = out.filterNot { e ->
+            e.kind == "LECTURE" && ":ann:" !in e.uid && e.date != a.date &&
+              (e.date in oldDates || (sameWeek(e.date, a.date) && cal(e.date).get(java.util.Calendar.DAY_OF_WEEK) in oldWeekdays))
+          }
+        }
+        else -> ROOM_RE.find(text)?.let { m ->
+          val room = m.groupValues[2].trim()
+          out = out.map { e -> if (e.kind == "LECTURE" && e.date == a.date && ":ann:" !in e.uid) e.copy(location = room) else e }
+        }
+      }
+    }
+    return out
   }
 }
