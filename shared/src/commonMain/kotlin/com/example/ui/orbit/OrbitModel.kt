@@ -69,6 +69,24 @@ fun blocksOn(sessions: List<TimetableSession>, date: String): List<DayBlock> =
     }
   }.sortedBy { it.start }
 
+/**
+ * What happens on [date] without a slot on the grid: all-day exams and events, and deadlines (due at
+ * the end of the day, past the hours shown). Holidays are listed apart, see [holidaysOn].
+ */
+fun allDayOn(sessions: List<TimetableSession>, date: String): List<TimetableSession> =
+  sessions.filter { s ->
+    !s.eventKind.equals("HOLIDAY", true) && occursOn(s, date) &&
+      (s.startTime.isBlank() || (s.eventKind.equals("ASSIGNMENT", true) && s.startTime >= "23:00"))
+  }.distinctBy { it.topic.lowercase() }
+
+/** "Due", "Exam" or "Event": how an all-day item is labelled. */
+fun allDayLabel(s: TimetableSession): String = when (s.eventKind.uppercase()) {
+  "ASSIGNMENT" -> "Due"
+  "EXAM" -> "Exam"
+  "LECTURE" -> "Class"
+  else -> "Event"
+}
+
 /** All-day or flagged college holidays occurring on [date]. */
 fun holidaysOn(sessions: List<TimetableSession>, date: String): List<TimetableSession> =
   sessions.filter { it.eventKind.equals("HOLIDAY", true) && occursOn(it, date) }

@@ -172,8 +172,23 @@ private fun addOneHour(clock: String): String {
 class CanvasSource(baseUrl: String, private val token: String) : LmsSource {
   override val label = "Canvas"
   private val base = LmsHttp.siteRoot(baseUrl)
+  private val CANCELLED = Regex("(?i)cancel|no (class|lecture|lesson)|geen (les|college)|afgelast|vervalt")
 
-  private suspend fun list(path: String): JSONArray = JSONArray(LmsHttp.get("$base/api/v1/$path", token))
+  /**
+   * Every page of a Canvas list (it sends at most per_page items at a time, 100 at most), up to
+   * [maxPages] pages, so a long semester's events and assignments aren't cut off.
+   */
+  private suspend fun list(path: String, maxPages: Int = 10): JSONArray {
+    val perPage = Regex("per_page=(\\d+)").find(path)?.groupValues?.get(1)?.toIntOrNull() ?: 10
+    val out = JSONArray()
+    for (page in 1..maxPages) {
+      val sep = if ('?' in path) '&' else '?'
+      val arr = JSONArray(LmsHttp.get("$base/api/v1/$path${sep}page=$page", token))
+      for (i in 0 until arr.length()) out.put(arr.get(i))
+      if (arr.length() < perPage) break
+    }
+    return out
+  }
 
   private fun parseCalendarArray(calArr: JSONArray, defaultKind: String? = null): List<Pair<String, LmsCalendarItem>> {
     val out = mutableListOf<Pair<String, LmsCalendarItem>>()
@@ -305,7 +320,8 @@ class CanvasSource(baseUrl: String, private val token: String) : LmsSource {
         }.getOrDefault(emptyList())
 
         // Calendar events for the course (full semester range: lectures, exams, holidays)
-        for (calType in listOf("event", "assignment")) {
+        // Assignments come from the assignments list above; their calendar copies would show twice.
+        for (calType in listOf("event")) {
           runCatching {
             val calArr = list("calendar_events?context_codes[]=course_$id&type=$calType&start_date=$startDate&end_date=$endDate&per_page=100")
             events += parseCalendarArray(calArr, calType).map { it.second }
@@ -325,11 +341,11 @@ class CanvasSource(baseUrl: String, private val token: String) : LmsSource {
             val aObj = ann.optJSONObject(i) ?: continue
             val annTitle = aObj.optString("title", "Announcement")
             val msg = Html.toText(aObj.optString("message"))
-            events += AcademicClassifier.extractEventsFromText(
-              "$annTitle\n$msg",
-              "canvas:$id:ann:$i",
-              annTitle
-            )
+            // Announcements: only exams, holidays and cancellations (lectures come from the timetable,
+            // assignments from the assignments list), named after the announcement, not a sentence of it.
+            events += AcademicClassifier.extractEventsFromText("$annTitle\n$msg", "canvas:$id:ann:$i", annTitle)
+              .filter { it.kind == "EXAM" || it.kind == "HOLIDAY" || CANCELLED.containsMatchIn(it.description) }
+              .map { it.copy(title = annTitle.take(110), kind = if (it.kind == "LECTURE" || it.kind == "ASSIGNMENT") "EVENT" else it.kind) }
           }
         }
 

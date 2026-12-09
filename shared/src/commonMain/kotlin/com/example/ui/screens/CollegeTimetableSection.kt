@@ -278,6 +278,10 @@ fun CollegeTimetableView(
             }
           }
 
+          // Every lecture comes from the university's own timetable: its calendar link (.ics) brings
+          // each class with its room, and changes and cancellations follow on every sync.
+          TimetableLinkBox(conn.calendarFeeds, conn.busy, onAdd = { viewModel.addCalendarFeed(it) }, onRemove = { viewModel.removeCalendarFeed(it) })
+
           FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(
               onClick = {
@@ -817,6 +821,64 @@ fun DashboardCollegeCard(
             Text("${entry.date.takeLast(5)} · ${entry.timeRange}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
           }
         }
+      }
+    }
+  }
+}
+
+/**
+ * The university timetable's calendar link (.ics / webcal). With one connected, every lecture,
+ * tutorial and lab is on the calendar with its room; without, only what Canvas or Moodle mention.
+ */
+@Composable
+private fun TimetableLinkBox(feeds: List<String>, busy: Boolean, onAdd: (String) -> Unit, onRemove: (String) -> Unit) {
+  var link by remember { mutableStateOf("") }
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = if (feeds.isEmpty()) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        Text(
+          if (feeds.isEmpty()) "Add your lecture timetable" else "Lecture timetable connected",
+          style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+        )
+      }
+      if (feeds.isEmpty()) {
+        Text(
+          "Canvas only knows deadlines and some dates. To see every lecture, tutorial and lab with its room, paste your " +
+            "university timetable's calendar link: on the timetable website, look for Export, Subscribe, iCal or .ics.",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+      feeds.forEach { url ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            url.substringAfter("://").substringBefore('/'),
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.weight(1f),
+            maxLines = 1
+          )
+          TextButton(onClick = { onRemove(url) }) { Text("Remove") }
+        }
+      }
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+          value = link,
+          onValueChange = { link = it.trim() },
+          singleLine = true,
+          placeholder = { Text(if (feeds.isEmpty()) "https://…/timetable.ics or webcal://…" else "Another calendar link") },
+          modifier = Modifier.weight(1f)
+        )
+        Button(
+          onClick = { onAdd(link); link = "" },
+          enabled = !busy && Regex("(?i)^(https?|webcals?)://\\S+$").matches(link),
+          shape = RoundedCornerShape(10.dp)
+        ) { Text(if (busy) "Importing…" else "Add") }
       }
     }
   }

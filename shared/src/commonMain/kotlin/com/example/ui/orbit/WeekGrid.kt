@@ -102,6 +102,7 @@ fun WeekGridHeader(sessions: List<TimetableSession>, week: List<String>, glass: 
     week.forEach { date ->
       val planned = remember(sessions, date) { coveredMinutes(blocksOn(sessions, date)) }
       val holidays = remember(sessions, date) { holidaysOn(sessions, date) }
+      val allDay = remember(sessions, date) { allDayOn(sessions, date) }
       val isToday = date == today
       Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp)) {
         Text(
@@ -124,12 +125,24 @@ fun WeekGridHeader(sessions: List<TimetableSession>, week: List<String>, glass: 
           )
         } else {
           Text(
-            if (planned == 0) "Nothing planned" else "${formatDuration(planned)} planned",
+            if (planned == 0 && allDay.isEmpty()) "Nothing planned" else "${formatDuration(planned)} planned",
             fontSize = 11.sp,
             color = glass.muted,
             maxLines = 1
           )
         }
+        // Deadlines, exams and events without a time slot: on the day, not lost past the grid's hours.
+        allDay.take(2).forEach { s ->
+          Text(
+            "${allDayLabel(s)}: ${s.topic}",
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (s.eventKind.equals("EXAM", true)) Color(0xFFB4235A) else accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+        if (allDay.size > 2) Text("+${allDay.size - 2} more", fontSize = 10.sp, color = glass.muted, maxLines = 1)
       }
     }
   }

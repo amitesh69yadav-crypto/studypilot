@@ -715,13 +715,13 @@ class StudyPilotRepository(
           }
         }
       }
-      // Drop future LMS-owned classes for this subject if Canvas removed or moved them off the schedule.
+      // Drop LMS-made entries for this subject that the import no longer produces (Canvas removed or
+      // moved them, or an older import misread them). The student's own sessions are never touched.
       if (course.events.isNotEmpty()) {
         existingSessions
           .filter { s ->
             s.source == sessionSource &&
               s.subjectId == subject.id &&
-              s.date >= today &&
               s.googleCalendarEventId?.startsWith("lms:") == true &&
               s.googleCalendarEventId !in seenCourseRefs
           }
