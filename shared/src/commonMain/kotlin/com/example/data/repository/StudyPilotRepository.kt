@@ -282,6 +282,28 @@ class StudyPilotRepository(
     syncToFirestore("users/${session.userId}/sessions/${session.id}", sessionDocument(session, session.id))
   }
 
+  /**
+   * The same class at the same time, however a source subtitled it ("Navigation and Intelligent
+   * Vehicles" and "Navigation and Intelligent Vehicles · Werkcollege"): its day, start and name.
+   */
+  fun classKey(s: TimetableSession): String =
+    "${s.date}|${s.startTime}|${s.topic.substringBefore(" · ").trim().lowercase()}"
+
+  /**
+   * Applies the student's choices for classes listed twice (under two subjects): for a key chosen
+   * to keep under one subject, the copies under other subjects are removed, also when an import
+   * brings them back. "BOTH" keeps them all. Returns how many were removed.
+   */
+  suspend fun applyClassChoices(userId: String, choices: Map<String, String>): Int {
+    if (choices.values.all { it == "BOTH" }) return 0
+    val extra = dao.getSessionsListForUser(userId).filter { s ->
+      s.isCollegeEvent && s.eventKind.equals("LECTURE", true) &&
+        choices[classKey(s)]?.let { kept -> kept != "BOTH" && !s.subjectName.equals(kept, true) } == true
+    }
+    extra.forEach { dao.deleteSessionById(it.id) }
+    return extra.size
+  }
+
   suspend fun deleteSession(id: Long, userId: String = "") {
     dao.deleteSessionById(id)
     if (userId.isNotBlank()) {

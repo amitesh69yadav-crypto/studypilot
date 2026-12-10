@@ -93,8 +93,13 @@ internal data class CollegeScheduleEntry(
   val timeRange: String,
   val location: String,
   val sourceLabel: String,
-  val session: TimetableSession? = null
+  val session: TimetableSession? = null,
+  /** The same class at the same time listed under other subjects (a shared class, or two sources). */
+  val twins: List<TimetableSession> = emptyList()
 )
+
+/** A class's day, start and name without its subtitle: the same key as StudyPilotRepository.classKey. */
+internal fun classKeyOf(s: TimetableSession) = "${s.date}|${s.startTime}|${s.topic.substringBefore(" · ").trim().lowercase()}"
 
 internal fun buildCollegeEntries(
   sessions: List<TimetableSession>,
@@ -151,7 +156,15 @@ internal fun buildCollegeEntries(
     }
   }
 
-  return out.sortedWith(compareBy<CollegeScheduleEntry> { it.date }.thenBy { it.timeRange })
+  // Same name, day and start, different subtitle (subject): each one learns about the others.
+  val lectures = sessions.filter { it.isCollegeEvent && it.eventKind.equals("LECTURE", true) && it.startTime.isNotBlank() }
+  val byKey = lectures.groupBy { classKeyOf(it) }.filterValues { group -> group.map { it.subjectName.lowercase() }.distinct().size > 1 }
+  val withTwins = out.map { e ->
+    val s = e.session ?: return@map e
+    val group = byKey[classKeyOf(s)] ?: return@map e
+    e.copy(twins = group.filter { it.id != s.id && !it.subjectName.equals(s.subjectName, true) })
+  }
+  return withTwins.sortedWith(compareBy<CollegeScheduleEntry> { it.date }.thenBy { it.timeRange })
 }
 
 private fun kindColor(kind: String): Color = when (kind) {
@@ -179,6 +192,7 @@ fun CollegeTimetableView(
 ) {
   val merged by viewModel.mergeCollegeTimetable.collectAsState()
   val conn by viewModel.connections.collectAsState()
+  val classChoices by viewModel.classChoices.collectAsState()
   val actions = LocalPlatformActions.current
   val scope = rememberCoroutineScope()
   var pickingTimetables by remember { mutableStateOf(false) }
@@ -438,7 +452,12 @@ fun CollegeTimetableView(
       }
     } else {
       items(rangeEntries, key = { it.id }) { item ->
-        CollegeEntryCard(entry = item, onClick = { item.session?.let(onOpenSession) })
+        CollegeEntryCard(
+          entry = item,
+          onClick = { item.session?.let(onOpenSession) },
+          choice = item.session?.let { classChoices[classKeyOf(it)] },
+          onChoose = { subject -> item.session?.let { viewModel.chooseClassSubject(it, subject) } }
+        )
       }
     }
   }
@@ -681,7 +700,13 @@ internal fun buildMonthGridCells(ymd: String): List<String?> = runCatching {
 }.getOrDefault(listOf(ymd))
 
 @Composable
-private fun CollegeEntryCard(entry: CollegeScheduleEntry, onClick: () -> Unit) {
+private fun CollegeEntryCard(
+  entry: CollegeScheduleEntry,
+  onClick: () -> Unit,
+  /** What the student chose for this class if it's listed twice: a subject, "BOTH", or null (not yet). */
+  choice: String? = null,
+  onChoose: (String) -> Unit = {}
+) {
   val tint = kindColor(entry.kind)
   val (icon, tagText) = when (entry.kind) {
     "HOLIDAY" -> Icons.Default.Celebration to "Holiday"
@@ -717,6 +742,23 @@ private fun CollegeEntryCard(entry: CollegeScheduleEntry, onClick: () -> Unit) {
           entry.location.takeIf { it.isNotBlank() }
         ).joinToString(" · ")
         Text(details, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Listed again under another subject: keep it here only, or keep both.
+        if (entry.twins.isNotEmpty() && choice != "BOTH") {
+          Text(
+            "Same class also listed under " + entry.twins.map { it.subjectName }.distinct().joinToString(" and "),
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            modifier = Modifier.padding(top = 2.dp)
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { onChoose(entry.subjectName) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+              Text("Keep only under ${entry.subjectName.substringBefore(" - ")}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            TextButton(onClick = { onChoose("BOTH") }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+              Text("Keep both", fontSize = 12.sp)
+            }
+          }
+        }
       }
     }
   }

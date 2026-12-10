@@ -2087,6 +2087,31 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
 
   private val connectPrefs = platform.prefs("studypilot_connections")
 
+  // --- One class listed under two subjects (a shared class, from two sources) ---
+
+  /** Class key (see StudyPilotRepository.classKey) to the subject it's kept under, or "BOTH". */
+  private val _classChoices = MutableStateFlow(
+    (connectPrefs.getString("class_choices", "") ?: "").lines().filter { '=' in it }
+      .associate { it.substringBefore('=') to it.substringAfter('=') }
+  )
+  val classChoices: StateFlow<Map<String, String>> = _classChoices.asStateFlow()
+
+  /** Keeps this class only under [subjectName] (the copies under other subjects go), or under all with "BOTH". */
+  fun chooseClassSubject(session: TimetableSession, subjectName: String) {
+    val key = repository.classKey(session)
+    _classChoices.value = _classChoices.value + (key to subjectName)
+    connectPrefs.edit { putString("class_choices", _classChoices.value.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
+    viewModelScope.launch {
+      val removed = repository.applyClassChoices(_currentUser.value.id, mapOf(key to subjectName))
+      if (subjectName != "BOTH" && removed > 0) _snackbarMessage.emit("Kept under $subjectName")
+    }
+  }
+
+  /** After an import: copies the student already chose to drop stay dropped. */
+  private suspend fun reapplyClassChoices() {
+    runCatching { repository.applyClassChoices(_currentUser.value.id, _classChoices.value) }
+  }
+
   /**
    * The PC connects to course sites, fetches, and keeps the original files; the phone gets the
    * results (subjects, topics, tasks, file lists, chosen material) through sync.
@@ -2250,7 +2275,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
     viewModelScope.launch {
       val uid = _currentUser.value.id
       val res = runCatching {
-        repository.importTimetableDocuments(uid, files, com.example.ui.orbit.todayDate())
+        repository.importTimetableDocuments(uid, files, com.example.ui.orbit.todayDate()).also { reapplyClassChoices() }
       }.getOrElse {
         _snackbarMessage.emit(it.message ?: "Couldn't read timetable files")
         return@launch
@@ -2265,7 +2290,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
     viewModelScope.launch {
       val uid = _currentUser.value.id
       val res = runCatching {
-        repository.importTimetableText(uid, rawText, sourceName, com.example.ui.orbit.todayDate())
+        repository.importTimetableText(uid, rawText, sourceName, com.example.ui.orbit.todayDate()).also { reapplyClassChoices() }
       }.getOrElse {
         _snackbarMessage.emit(it.message ?: "Couldn't read pasted timetable")
         return@launch
@@ -2615,6 +2640,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
           repository.importCourses(uid, com.example.data.connect.ClassroomSource(google.accessToken()).courses(), today, skippedCourses(), saveDir = lmsFilesDir, sourceLabel = "Classroom").toString()
         }.getOrElse { "Couldn't import: ${it.message}" }
       }
+      reapplyClassChoices()
       connectPrefs.edit { putLong("last_import_at", now) }
       _connections.value = _connections.value.copy(busy = false, results = results, lastImportAt = now)
       if (_storageMode.value == "drive") backupToDrive(quiet = true)
