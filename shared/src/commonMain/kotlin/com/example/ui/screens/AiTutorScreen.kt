@@ -187,64 +187,73 @@ fun AiTutorScreen(
       horizontalArrangement = if (inHeader) Arrangement.spacedBy(12.dp) else Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically
     ) {
-          // Tab Switcher Buttons (Symmetrical Pill Switcher)
-          Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-            modifier = Modifier.padding(vertical = 4.dp)
-          ) {
-            Row(modifier = Modifier.padding(4.dp)) {
-              Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = if (selectedTab == TutorTab.CHAT) MaterialTheme.colorScheme.primary else Color.Transparent,
-                modifier = Modifier
-                  .clip(RoundedCornerShape(20.dp)).clickable { selectedTab = TutorTab.CHAT }
-                  .clip(RoundedCornerShape(20.dp))
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                  verticalAlignment = Alignment.CenterVertically
+          // Tab Switcher Buttons. In the PC header: the same pill switch as every other page's tabs.
+          val headerGlass = com.example.ui.theme.LocalGlass.current
+          if (inHeader && headerGlass != null) {
+            com.example.ui.orbit.SegmentedPills(
+              listOf("Active chat", "History"),
+              if (selectedTab == TutorTab.HISTORY) 1 else 0,
+              headerGlass
+            ) { selectedTab = if (it == 1) TutorTab.HISTORY else TutorTab.CHAT }
+          } else {
+            Surface(
+              shape = RoundedCornerShape(24.dp),
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+              modifier = Modifier.padding(vertical = 4.dp)
+            ) {
+              Row(modifier = Modifier.padding(4.dp)) {
+                Surface(
+                  shape = RoundedCornerShape(20.dp),
+                  color = if (selectedTab == TutorTab.CHAT) MaterialTheme.colorScheme.primary else Color.Transparent,
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp)).clickable { selectedTab = TutorTab.CHAT }
+                    .clip(RoundedCornerShape(20.dp))
                 ) {
-                  Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Chat,
-                    contentDescription = null,
-                    tint = if (selectedTab == TutorTab.CHAT) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp)
-                  )
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Text(
-                    text = "Active chat",
-                    fontSize = 12.sp,
-                    fontWeight = if (selectedTab == TutorTab.CHAT) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selectedTab == TutorTab.CHAT) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                  )
+                  Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    Icon(
+                      imageVector = Icons.AutoMirrored.Filled.Chat,
+                      contentDescription = null,
+                      tint = if (selectedTab == TutorTab.CHAT) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                      text = "Active chat",
+                      fontSize = 12.sp,
+                      fontWeight = if (selectedTab == TutorTab.CHAT) FontWeight.Bold else FontWeight.Medium,
+                      color = if (selectedTab == TutorTab.CHAT) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                  }
                 }
-              }
 
-              Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = if (selectedTab == TutorTab.HISTORY) MaterialTheme.colorScheme.primary else Color.Transparent,
-                modifier = Modifier
-                  .clip(RoundedCornerShape(20.dp)).clickable { selectedTab = TutorTab.HISTORY }
-                  .clip(RoundedCornerShape(20.dp))
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                  verticalAlignment = Alignment.CenterVertically
+                Surface(
+                  shape = RoundedCornerShape(20.dp),
+                  color = if (selectedTab == TutorTab.HISTORY) MaterialTheme.colorScheme.primary else Color.Transparent,
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp)).clickable { selectedTab = TutorTab.HISTORY }
+                    .clip(RoundedCornerShape(20.dp))
                 ) {
-                  Icon(
-                    imageVector = Icons.Default.History,
-                    contentDescription = null,
-                    tint = if (selectedTab == TutorTab.HISTORY) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp)
-                  )
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Text(
-                    text = "History",
-                    fontSize = 12.sp,
-                    fontWeight = if (selectedTab == TutorTab.HISTORY) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selectedTab == TutorTab.HISTORY) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                  )
+                  Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.History,
+                      contentDescription = null,
+                      tint = if (selectedTab == TutorTab.HISTORY) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                      text = "History",
+                      fontSize = 12.sp,
+                      fontWeight = if (selectedTab == TutorTab.HISTORY) FontWeight.Bold else FontWeight.Medium,
+                      color = if (selectedTab == TutorTab.HISTORY) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                  }
                 }
               }
             }
@@ -808,7 +817,8 @@ private fun ChatTabContent(
         val collegeNotes by viewModel.collegeNotes.collectAsState()
         val courseFiles by viewModel.courseDocuments.collectAsState()
         Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 6.dp),
+          // Flush with the input below it and with the header's edges.
+          modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -833,7 +843,7 @@ private fun ChatTabContent(
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(vertical = 4.dp),
           verticalAlignment = Alignment.CenterVertically
         ) {
           OutlinedTextField(

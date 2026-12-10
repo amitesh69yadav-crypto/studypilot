@@ -373,7 +373,8 @@ fun Modifier.statTile(raised: Boolean = false, onClick: () -> Unit): Modifier {
 @Composable
 fun StatDivider() {
   if (LocalGlass.current != null) {
-    androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+    // The same 12dp gap as every other row of tiles.
+    androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
   } else {
     androidx.compose.foundation.layout.Box(
       Modifier.width(1.dp).height(24.dp).background(MaterialTheme.colorScheme.outlineVariant)

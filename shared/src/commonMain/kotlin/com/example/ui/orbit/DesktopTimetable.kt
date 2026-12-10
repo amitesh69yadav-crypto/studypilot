@@ -201,7 +201,7 @@ fun DesktopTimetable(viewModel: StudyPilotViewModel, showAddDialogOnInit: Boolea
   val compact = maxWidth < 560.dp
   val hPad = if (compact) 4.dp else 16.dp
   val vGap = if (compact) 6.dp else 14.dp
-  Column(Modifier.fillMaxSize().padding(horizontal = hPad), verticalArrangement = Arrangement.spacedBy(vGap)) {
+  Column(Modifier.fillMaxSize().padding(horizontal = hPad).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(vGap)) {
     if (narrow) compactToolbar() else if (!com.example.ui.HeaderControls { toolbar() }) toolbar()
 
 // A tab further along slides in from the right, one before it from the left.

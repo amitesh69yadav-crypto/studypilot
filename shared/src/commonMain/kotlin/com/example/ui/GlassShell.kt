@@ -308,7 +308,7 @@ private fun Sidebar(
     ) {
       Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = glass.text, modifier = Modifier.size(18.dp))
       Spacer(Modifier.height(10.dp))
-      Text("Study a little, every day.", fontFamily = display, fontSize = 16.sp, lineHeight = 20.sp, color = glass.text)
+      Text("Study a little,\nevery day.", fontFamily = display, fontSize = 16.sp, lineHeight = 20.sp, color = glass.text)
       Spacer(Modifier.height(6.dp))
       Text(
         if (streak > 0) "$streak-day streak" else "Start your streak today",
@@ -409,31 +409,26 @@ private fun PageHeaderRow(
   val user by viewModel.currentUser.collectAsState()
   val (title, subtitle) = pageTitle(current)
   var snapMenuOpen by remember { mutableStateOf(false) }
-  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+  // One fixed-height title row on every page (menu, title, the page's own controls, the right-hand
+  // buttons, all centred on the same line), then the subtitle on one line under the title. The header
+  // is the same height everywhere, so every page's content starts at the same place.
+  Column(Modifier.fillMaxWidth()) {
+  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(HeaderRowHeight)) {
     // Slide button sits flush with the 16dp content edge and optically centered on the display title.
-    Column(if (controls == null) Modifier.weight(1f) else Modifier.widthIn(max = 380.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        GlassCircleButton(
-          icon = if (sidebarExpanded) Icons.Default.MenuOpen else Icons.Default.Menu,
-          description = if (sidebarExpanded) "Hide sidebar" else "Show sidebar",
-          glass = glass,
-          size = 34.dp,
-          modifier = Modifier.offset(y = 2.dp),
-          onClick = onToggleSidebar
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(title, style = MaterialTheme.typography.displaySmall, color = glass.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
-      if (subtitle.isNotBlank()) {
-        Text(
-          subtitle,
-          style = MaterialTheme.typography.bodySmall,
-          color = glass.muted,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.padding(start = 46.dp, top = 2.dp)
-        )
-      }
+    Row(
+      if (controls == null) Modifier.weight(1f) else Modifier.widthIn(max = 380.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      GlassCircleButton(
+        icon = if (sidebarExpanded) Icons.Default.MenuOpen else Icons.Default.Menu,
+        description = if (sidebarExpanded) "Hide sidebar" else "Show sidebar",
+        glass = glass,
+        size = 34.dp,
+        modifier = Modifier.offset(y = 2.dp),
+        onClick = onToggleSidebar
+      )
+      Spacer(Modifier.width(12.dp))
+      Text(title, style = MaterialTheme.typography.displaySmall, color = glass.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     // A page's own controls (tabs, view switch, week navigation) use the free space beside the title.
     if (controls != null) {
@@ -489,7 +484,21 @@ private fun PageHeaderRow(
       }
     }
   }
+  if (subtitle.isNotBlank()) {
+    Text(
+      subtitle,
+      style = MaterialTheme.typography.bodySmall,
+      color = glass.muted,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.padding(start = 46.dp)
+    )
+  }
+  }
 }
+
+/** The header's title row: the display title, the page's tabs and the round buttons share this line. */
+private val HeaderRowHeight = 44.dp
 
 /** A round frosted icon button, like the ones along the top of the page. */
 @Composable

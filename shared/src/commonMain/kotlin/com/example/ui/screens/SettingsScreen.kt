@@ -106,7 +106,7 @@ fun SettingsScreen(
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(top = 10.dp, bottom = 32.dp)
+    contentPadding = PaddingValues(top = 2.dp, bottom = 32.dp)
   ) {
     // 0. Account Profile & Device Sync Card
     item {

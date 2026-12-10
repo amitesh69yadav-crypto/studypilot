@@ -150,7 +150,10 @@ fun AiChatImportScreen(
               }
             }
           }
-          if (!com.example.ui.HeaderControls { androidx.compose.foundation.layout.Box(Modifier.widthIn(max = 560.dp)) { chatTabs() } }) chatTabs()
+          // In the PC header: the same pill switch as every other page's tabs.
+          if (!com.example.ui.HeaderControls {
+            com.example.ui.orbit.SegmentedPills(tabs.indices.map { tabLabel(it) }, selectedTab, com.example.ui.theme.LocalGlass.current!!) { selectedTab = it }
+          }) chatTabs()
         } else
         ScrollableTabRow(
           selectedTabIndex = selectedTab,
@@ -891,7 +894,7 @@ private fun LearningMemoryTab(
   Column(
     modifier = Modifier
       .fillMaxSize()
-      .padding(horizontal = 16.dp, vertical = 12.dp)
+      .padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 12.dp)
   ) {
     OutlinedTextField(
       value = searchQuery,

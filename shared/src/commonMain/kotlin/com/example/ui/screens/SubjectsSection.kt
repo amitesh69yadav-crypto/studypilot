@@ -205,7 +205,7 @@ private fun SubjectCard(
         Column(Modifier.weight(1f)) {
           Text(group.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
           Text(
-            "${group.code} · ${topicCount(group.topics.size)}",
+            subjectLine(group.name, group.code, group.topics.size),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -271,7 +271,7 @@ fun SubjectHeader(
       Spacer(Modifier.width(10.dp))
       Column(Modifier.weight(1f)) {
         Text(group.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("${group.code} · ${topicCount(group.topics.size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(subjectLine(group.name, group.code, group.topics.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
       if (onDelete != null) {
         IconButton(onClick = onDelete, modifier = Modifier.pressSqueeze()) {
@@ -334,6 +334,16 @@ private fun MasteryBar(group: SubjectGroup) {
 }
 
 private fun topicCount(n: Int) = if (n == 1) "1 topic" else "$n topics"
+
+/**
+ * "CODE · 12 topics", but only when the code says something the title doesn't: a code that is just
+ * the start of the name (cut at 20 characters) would repeat the title, clipped mid-word.
+ */
+internal fun subjectLine(name: String, code: String, topics: Int): String {
+  val c = code.trim()
+  val redundant = c.isEmpty() || name.trim().startsWith(c, ignoreCase = true) || name.contains(c, ignoreCase = true)
+  return if (redundant) topicCount(topics) else "$c · ${topicCount(topics)}"
+}
 
 /** Distinct colours for new subjects, picked in turn. */
 val SUBJECT_COLORS = listOf("#2563EB", "#16A34A", "#DB2777", "#EA580C", "#7C3AED", "#0891B2", "#CA8A04", "#DC2626")

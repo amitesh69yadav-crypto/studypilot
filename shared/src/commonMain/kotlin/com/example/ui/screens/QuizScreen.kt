@@ -603,7 +603,7 @@ private fun PreparingQuizzes(
   onCancel: (com.example.data.model.CourseDocument) -> Unit
 ) {
   ElevatedCard(
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 8.dp),
     shape = RoundedCornerShape(20.dp),
     colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)

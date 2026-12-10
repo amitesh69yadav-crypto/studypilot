@@ -136,7 +136,13 @@ fun TasksScreen(
           )
         }
       }
-      if (!com.example.ui.HeaderControls { androidx.compose.foundation.layout.Box(Modifier.widthIn(max = 560.dp)) { taskTabs() } }) taskTabs()
+      // In the PC header: the same pill switch as every other page's tabs.
+      if (!com.example.ui.HeaderControls {
+        com.example.ui.orbit.SegmentedPills(
+          listOf("All (${tasks.size})", "Exams (${tasks.count { it.type == "EXAM" }})", "Assignments (${tasks.count { it.type == "ASSIGNMENT" }})"),
+          selectedTab, com.example.ui.theme.LocalGlass.current!!
+        ) { selectedTab = it }
+      }) taskTabs()
 
       if (filteredTasks.isEmpty()) {
         EmptyState(
@@ -153,7 +159,10 @@ fun TasksScreen(
         LazyColumn(
           modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp)
+            .padding(top = 5.dp),
+          // Room at the end so the add button never covers the last task.
+          contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
           items(filteredTasks, key = { it.id }) { task ->

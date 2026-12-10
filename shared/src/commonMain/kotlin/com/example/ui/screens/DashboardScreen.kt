@@ -213,7 +213,7 @@ fun DashboardScreen(
       modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 4.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
+      horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
       QuickActionButton(
         icon = Icons.Default.Schedule,
@@ -242,18 +242,20 @@ fun DashboardScreen(
     }
   }
   val hub: @Composable () -> Unit = {
+    // The same tile shape as the quick actions above and the stats below.
+    val hubShape = if (com.example.ui.theme.LocalGlass.current != null) MaterialTheme.shapes.large else RoundedCornerShape(12.dp)
     Row(
       modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 4.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
+      horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
       Surface(
         modifier = Modifier
           .weight(1f)
           .height(60.dp)
-          .clip(RoundedCornerShape(12.dp)).clickable { onNavigate(Screen.WeekendQuizzes) },
-        shape = RoundedCornerShape(12.dp),
+          .clip(hubShape).clickable { onNavigate(Screen.WeekendQuizzes) },
+        shape = hubShape,
         color = MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
       ) {
@@ -283,8 +285,8 @@ fun DashboardScreen(
         modifier = Modifier
           .weight(1f)
           .height(60.dp)
-          .clip(RoundedCornerShape(12.dp)).clickable { onNavigate(Screen.AiChatImport) },
-        shape = RoundedCornerShape(12.dp),
+          .clip(hubShape).clickable { onNavigate(Screen.AiChatImport) },
+        shape = hubShape,
         color = MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
       ) {
@@ -522,13 +524,15 @@ fun DashboardScreen(
   if (twoColumns) {
     // Wide glass layout (the PC): the page header already shows the date and the streak, so the
     // greeting is left out.
+    // Flush with the header's edges (the sections inset themselves by 16dp, like every page).
     Row(
-      modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+      modifier = Modifier.fillMaxSize(),
       horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
       Column(
         modifier = Modifier.weight(1.35f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        // 4dp here plus each section's 4dp above and below: 12dp between sections, like the tiles.
+        verticalArrangement = Arrangement.spacedBy(4.dp)
       ) {
         com.example.ui.orbit.OrbitCard(
           viewModel = viewModel,
@@ -548,7 +552,7 @@ fun DashboardScreen(
       }
       Column(
         modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
       ) {
         quickActions()
         whatNow()

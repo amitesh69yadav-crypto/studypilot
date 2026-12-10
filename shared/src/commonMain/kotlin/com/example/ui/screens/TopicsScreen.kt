@@ -166,7 +166,10 @@ fun TopicsScreen(
             }
           }
         }
-        if (!com.example.ui.HeaderControls { androidx.compose.foundation.layout.Box(Modifier.widthIn(max = 560.dp)) { viewSwitch() } }) viewSwitch()
+        // In the PC header: the same pill switch as every other page's tabs.
+        if (!com.example.ui.HeaderControls {
+          com.example.ui.orbit.SegmentedPills(listOf("Subjects", "All topics"), if (showAllTopics) 1 else 0, com.example.ui.theme.LocalGlass.current!!) { showAllTopics = it == 1 }
+        }) viewSwitch()
       }
 
       when {
