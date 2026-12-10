@@ -217,7 +217,7 @@ fun LoginScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
               ) {
                 Surface(
-                  shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(24.dp, 32.dp)),
+                  shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(24.dp, 32.dp, ownRadius = 14.dp)),
                   color = Color(0xFF17253B),
                   modifier = Modifier
                     .size(56.dp)
@@ -248,7 +248,7 @@ fun LoginScreen(
               Spacer(modifier = Modifier.height(28.dp))
 
               Surface(
-                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(24.dp, 32.dp)),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(24.dp, 32.dp, ownRadius = 16.dp)),
                 color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.12f),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.25f)),
                 modifier = Modifier.fillMaxWidth()
@@ -320,7 +320,7 @@ fun LoginScreen(
 
             // Bottom trust guarantee
             Surface(
-              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(24.dp, 32.dp)),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(24.dp, 32.dp, ownRadius = 12.dp)),
               color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.15f),
               modifier = Modifier
                 .fillMaxWidth()

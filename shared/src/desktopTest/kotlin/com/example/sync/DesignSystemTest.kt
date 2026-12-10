@@ -56,19 +56,29 @@ class DesignSystemTest {
 
   @Test
   fun nestedCornersAreConcentric() {
-    fun r(outer: Int, inset: Int, height: Float? = null) =
-      com.example.ui.theme.concentricRadius(outer.dp, inset.dp, height?.dp ?: androidx.compose.ui.unit.Dp.Unspecified).value
-    // 1. Tight padding: outer minus padding (and border), so the gap stays even around the corner.
-    assertEquals(12f, r(16, 4))
-    assertEquals(10f, r(16, 4 + 2), "a border counts too")
-    // 2. Roomy padding: never under half the outer radius (no square button in a round card).
-    assertEquals(8f, r(16, 16))
-    assertEquals(13f, r(26, 20))
-    assertEquals(4f, r(8, 12))
-    // 3. Never rounder than a pill.
-    assertEquals(5f, r(12, 4, height = 10f))
-    assertEquals(7f, r(14, 14, height = 36f))
+    fun r(outer: Int, inset: Float, height: Float? = null, own: Int? = null) =
+      com.example.ui.theme.concentricRadius(
+        outer.dp, inset.dp, height?.dp ?: androidx.compose.ui.unit.Dp.Unspecified, own?.dp ?: outer.dp
+      ).value
+    // The curve from the video, for a card of radius 12 holding a button of its own radius 12.
+    // 1. Share the centre: 12 − gap.
+    assertEquals(12f, r(12, 0f))
+    assertEquals(8f, r(12, 4f))
+    assertEquals(7f, r(12, 1f + 4f), "the border counts as part of the gap")
+    // 3. Never below half the card's radius...
+    assertEquals(6f, r(12, 6f))
+    assertEquals(6f, r(12, 11f))
+    assertEquals(6f, r(12, 15f))
+    // ...then ease back to the button's own radius, reached at twice the card's radius.
+    assertEquals(9f, r(12, 19.5f))
+    assertEquals(12f, r(12, 24f))
+    assertEquals(12f, r(12, 40f))
+    assertEquals(7f, r(12, 19.5f, own = 8), "eases towards whatever its own radius is")
+    // Never rounder than a pill.
+    assertEquals(5f, r(12, 4f, height = 10f))
+    assertEquals(7f, r(14, 14f, height = 36f))
   }
+
 
   @Test
   fun glassBecomesSolidOrHighContrastWhenAsked() {

@@ -7,23 +7,35 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 
 /**
  * Concentric corners: a rounded shape inside another shares its centre of curvature, so the gap
- * between them stays even around the corner. Three steps, for any radius, padding and border:
+ * between them stays even around the corner. For any outer radius R and any gap g between the two
+ * edges (the container's border plus its padding):
  *
- * 1. Concentric: inner radius = outer radius − (padding + border).
- * 2. Roomy padding: subtraction alone would leave a nearly square button in a rounded card once
- *    the padding approaches the radius. Below half the outer radius the shared centre can't be seen
- *    any more, so keep half the outer radius: the inner shape still reads as the same family.
- * 3. Size: never more than half the inner element's height (a pill is as round as it gets).
+ * 1. Share the centre: inner radius = R − g, while that is at least half of R.
+ * 2. Count the border: g includes the border; in Compose a `.border()` sits inside the padding
+ *    measured from the outer edge, so the padding already holds it, but a border drawn outside the
+ *    padding must be added to [inset].
+ * 3. The exception: subtraction alone ends in a square button inside a round card. So never go
+ *    below half of R; from 1.25 R the two corners no longer read as one shape, and the inner one
+ *    eases back to its own radius ([ownRadius]), which it reaches when the gap is twice R.
+ *
+ * Finally it is never rounder than a pill: at most half the inner element's height.
  */
-fun concentricRadius(outer: Dp, inset: Dp, innerHeight: Dp = Dp.Unspecified): Dp {
-  val concentric = outer - inset
-  val floor = outer / 2
-  val radius = max(concentric, floor).coerceAtLeast(0.dp)
+fun concentricRadius(outer: Dp, inset: Dp, innerHeight: Dp = Dp.Unspecified, ownRadius: Dp = outer): Dp {
+  val r = outer.value
+  val g = inset.value.coerceAtLeast(0f)
+  val half = r / 2
+  val own = ownRadius.value
+  val radius = when {
+    r <= 0f -> 0f
+    g <= half -> r - g
+    g <= r * 1.25f -> half
+    g >= r * 2f -> own
+    else -> half + (own - half) * (g - r * 1.25f) / (r * 0.75f)
+  }.coerceAtLeast(0f).dp
   return if (innerHeight == Dp.Unspecified) radius else min(radius, innerHeight / 2)
 }
 
