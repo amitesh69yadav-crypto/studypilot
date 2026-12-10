@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.smoothHeight
+import com.example.ui.theme.entrance
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.verticalScroll
@@ -158,13 +161,13 @@ fun QuizScreen(
               }
             }
 
-            IconButton(onClick = { showConfigSection = !showConfigSection }) {
+            com.example.ui.theme.Hint("Quiz Config") { IconButton(onClick = { showConfigSection = !showConfigSection }, modifier = Modifier.pressSqueeze()) {
               Icon(
                 imageVector = Icons.Default.Tune,
                 contentDescription = "Quiz Config",
                 tint = if (showConfigSection) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
               )
-            }
+            } }
           }
 
           Spacer(modifier = Modifier.height(12.dp))
@@ -198,7 +201,7 @@ fun QuizScreen(
               contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
               modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 48.dp)
+                .heightIn(min = 48.dp).pressSqueeze(!isAiLoading && quizTopics.isNotEmpty())
             ) {
               if (isAiLoading) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary)
@@ -219,7 +222,7 @@ fun QuizScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 modifier = Modifier
                   .weight(1f)
-                  .heightIn(min = 48.dp)
+                  .heightIn(min = 48.dp).pressSqueeze(!isAiLoading)
               ) {
                 Icon(Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
@@ -587,7 +590,7 @@ private fun QuizAttemptDialog(attempt: QuizAttempt, onDismiss: () -> Unit) {
         }
       }
     },
-    confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.pressSqueeze()) { Text("Close") } }, modifier = Modifier.entrance()
   )
 }
 
@@ -623,27 +626,30 @@ private fun PreparingQuizzes(
             "${quiet.size} ${if (quiet.size == 1) "file has" else "files have"} nothing to study (pictures or course information)",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f)
           )
-          TextButton(onClick = { showQuiet = !showQuiet }) { Text(if (showQuiet) "Hide" else "Show") }
+          TextButton(onClick = { showQuiet = !showQuiet }, modifier = Modifier.pressSqueeze()) { Text(if (showQuiet) "Hide" else "Show") }
         }
       }
-      files.filter { showQuiet || !nothingToStudy(it) }.sortedByDescending { it.quizProgress }.forEach { doc ->
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-              Text(doc.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-              Text(
-                "${doc.subjectName} · " + (quizStateText(doc, onThisDevice) ?: ""),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (doc.quizStatus.startsWith("failed") && !nothingToStudy(doc)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2
-              )
+      // Showing or hiding the quiet files grows the list smoothly instead of snapping.
+      Column(Modifier.smoothHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          files.filter { showQuiet || !nothingToStudy(it) }.sortedByDescending { it.quizProgress }.forEach { doc ->
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Column(Modifier.weight(1f)) {
+                Text(doc.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(
+                  "${doc.subjectName} · " + (quizStateText(doc, onThisDevice) ?: ""),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (doc.quizStatus.startsWith("failed") && !nothingToStudy(doc)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 2
+                )
+              }
+              if (nothingToStudy(doc)) TextButton(onClick = { onCancel(doc) }, modifier = Modifier.pressSqueeze()) { Text("Remove") }
+              else if (doc.quizStatus.startsWith("failed")) TextButton(onClick = { onRetry(doc) }, modifier = Modifier.pressSqueeze()) { Text("Try again") }
+              else TextButton(onClick = { onCancel(doc) }, modifier = Modifier.pressSqueeze()) { Text("Remove") }
             }
-            if (nothingToStudy(doc)) TextButton(onClick = { onCancel(doc) }) { Text("Remove") }
-            else if (doc.quizStatus.startsWith("failed")) TextButton(onClick = { onRetry(doc) }) { Text("Try again") }
-            else TextButton(onClick = { onCancel(doc) }) { Text("Remove") }
-          }
-          if (!doc.quizStatus.startsWith("failed")) {
-            LinearProgressIndicator(progress = { doc.quizProgress / 100f }, modifier = Modifier.fillMaxWidth())
+            if (!doc.quizStatus.startsWith("failed")) {
+              LinearProgressIndicator(progress = { doc.quizProgress / 100f }, modifier = Modifier.fillMaxWidth())
+            }
           }
         }
       }

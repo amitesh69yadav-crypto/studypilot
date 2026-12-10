@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.entrance
 import androidx.compose.runtime.LaunchedEffect
 import com.example.ui.components.rememberDatePicker
 import com.example.platform.LocalPlatformActions
@@ -313,7 +315,7 @@ fun TimetableScreen(
               contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
               modifier = Modifier
                 .heightIn(min = 42.dp)
-                .testTag("add_event_button")
+                .testTag("add_event_button").pressSqueeze()
             ) {
               Icon(
                 imageVector = Icons.Default.Add,
@@ -423,9 +425,9 @@ fun TimetableScreen(
                       )
                     }
                   }
-                  IconButton(
+                  com.example.ui.theme.Hint("Previous Month") { IconButton(
                     onClick = { shiftSelectedMonth(-1) },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(28.dp).pressSqueeze()
                   ) {
                     Icon(
                       Icons.AutoMirrored.Filled.ArrowBack,
@@ -433,7 +435,7 @@ fun TimetableScreen(
                       tint = PaletteDarkText,
                       modifier = Modifier.size(16.dp)
                     )
-                  }
+                  } }
                 }
 
                 // Center: Month & Year Label + Quick Today Button
@@ -469,9 +471,9 @@ fun TimetableScreen(
 
                 // Right controls: Fast Month / Year jump forward
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                  IconButton(
+                  com.example.ui.theme.Hint("Next Month") { IconButton(
                     onClick = { shiftSelectedMonth(1) },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(28.dp).pressSqueeze()
                   ) {
                     Icon(
                       Icons.AutoMirrored.Filled.ArrowForward,
@@ -479,7 +481,7 @@ fun TimetableScreen(
                       tint = PaletteDarkText,
                       modifier = Modifier.size(16.dp)
                     )
-                  }
+                  } }
                   Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = PalettePaleCeladon,
@@ -600,9 +602,9 @@ fun TimetableScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
               ) {
-                IconButton(
+                com.example.ui.theme.Hint("Previous Day") { IconButton(
                   onClick = { shiftSelectedDate(-1) },
-                  modifier = Modifier.size(28.dp)
+                  modifier = Modifier.size(28.dp).pressSqueeze()
                 ) {
                   Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
@@ -610,7 +612,7 @@ fun TimetableScreen(
                     tint = PaletteDarkText,
                     modifier = Modifier.size(16.dp)
                   )
-                }
+                } }
 
                 val dayPills = remember(selectedDate) {
                   val baseCal = Calendar.getInstance().apply {
@@ -683,9 +685,9 @@ fun TimetableScreen(
                   }
                 }
 
-                IconButton(
+                com.example.ui.theme.Hint("Next Day") { IconButton(
                   onClick = { shiftSelectedDate(1) },
-                  modifier = Modifier.size(28.dp)
+                  modifier = Modifier.size(28.dp).pressSqueeze()
                 ) {
                   Icon(
                     Icons.AutoMirrored.Filled.ArrowForward,
@@ -693,7 +695,7 @@ fun TimetableScreen(
                     tint = PaletteDarkText,
                     modifier = Modifier.size(16.dp)
                   )
-                }
+                } }
               }
             }
           }
@@ -784,7 +786,7 @@ fun TimetableScreen(
               )
               TextButton(
                 onClick = { viewModel.setMergeCollegeTimetable(!mergeCollege) },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.pressSqueeze()
               ) {
                 Text(if (mergeCollege) "Show mine only" else "Merge college", fontSize = 11.sp, fontWeight = FontWeight.Bold)
               }
@@ -858,7 +860,7 @@ fun TimetableScreen(
                           border = androidx.compose.foundation.BorderStroke(1.dp, PaletteMediumSage),
                           shape = RoundedCornerShape(8.dp),
                           contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                          modifier = Modifier.heightIn(min = 44.dp)
+                          modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
                         ) {
                           Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = PaletteDarkText, modifier = Modifier.size(14.dp))
                           Spacer(modifier = Modifier.width(4.dp))
@@ -872,7 +874,7 @@ fun TimetableScreen(
                           border = androidx.compose.foundation.BorderStroke(1.dp, PaletteMediumSage),
                           shape = RoundedCornerShape(8.dp),
                           contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                          modifier = Modifier.heightIn(min = 44.dp)
+                          modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
                         ) {
                           Icon(Icons.Default.ContentCopy, contentDescription = null, tint = PaletteDarkText, modifier = Modifier.size(14.dp))
                           Spacer(modifier = Modifier.width(4.dp))
@@ -885,7 +887,7 @@ fun TimetableScreen(
                           colors = ButtonDefaults.buttonColors(containerColor = PaletteDeepSage, contentColor = PaletteCreamIvory),
                           shape = RoundedCornerShape(8.dp),
                           contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                          modifier = Modifier.heightIn(min = 44.dp)
+                          modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
                         ) {
                           Icon(Icons.Default.Bookmark, contentDescription = null, modifier = Modifier.size(14.dp))
                           Spacer(modifier = Modifier.width(4.dp))
@@ -899,7 +901,7 @@ fun TimetableScreen(
                           border = androidx.compose.foundation.BorderStroke(1.dp, PaletteMediumSage),
                           shape = RoundedCornerShape(8.dp),
                           contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                          modifier = Modifier.heightIn(min = 44.dp)
+                          modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
                         ) {
                           Icon(Icons.Default.Restaurant, contentDescription = null, tint = PaletteDarkText, modifier = Modifier.size(14.dp))
                           Spacer(modifier = Modifier.width(4.dp))
@@ -912,7 +914,7 @@ fun TimetableScreen(
                           colors = ButtonDefaults.buttonColors(containerColor = PaletteDeepSage, contentColor = PaletteCreamIvory),
                           shape = RoundedCornerShape(8.dp),
                           contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                          modifier = Modifier.heightIn(min = 44.dp)
+                          modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
                         ) {
                           Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                           Spacer(modifier = Modifier.width(4.dp))
@@ -959,7 +961,7 @@ fun TimetableScreen(
                   if (selectedDaySessions.isNotEmpty()) {
                     TextButton(
                       onClick = { viewModel.clearDaySchedule(selectedDate) },
-                      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), modifier = Modifier.pressSqueeze()
                     ) {
                       Text("Clear day", fontSize = 12.sp, color = PaletteDarkText, fontWeight = FontWeight.Bold)
                     }
@@ -999,7 +1001,7 @@ fun TimetableScreen(
                           contentColor = PaletteCreamIvory
                         ),
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).pressSqueeze()
                       ) {
                         Text("Apply template", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                       }
@@ -1007,7 +1009,7 @@ fun TimetableScreen(
                         onClick = { showAddDialog = true },
                         shape = RoundedCornerShape(10.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, PaletteMediumSage),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).pressSqueeze()
                       ) {
                         Text("Add slot", color = PaletteDarkText, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                       }
@@ -1095,7 +1097,7 @@ fun TimetableScreen(
                     ),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.heightIn(min = 44.dp)
+                    modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
                   ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(8.dp))
@@ -1124,7 +1126,7 @@ fun TimetableScreen(
                         containerColor = PaletteDeepSage,
                         contentColor = PaletteCreamIvory
                       ),
-                      shape = RoundedCornerShape(10.dp)
+                      shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze()
                     ) {
                       Text("Create template", fontWeight = FontWeight.Bold)
                     }
@@ -1189,7 +1191,7 @@ fun TimetableScreen(
                         containerColor = PaletteDeepSage,
                         contentColor = PaletteCreamIvory
                       ),
-                      shape = RoundedCornerShape(10.dp)
+                      shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze()
                     ) {
                       Text("Add first session", fontWeight = FontWeight.Bold)
                     }
@@ -1396,11 +1398,11 @@ fun ScheduleFormatCard(
           }
         }
 
-        IconButton(
+        com.example.ui.theme.Hint("Delete Format") { IconButton(
           onClick = onDeleteFormat,
           modifier = Modifier
             .size(44.dp)
-            .background(PalettePaleCeladon, RoundedCornerShape(8.dp))
+            .background(PalettePaleCeladon, RoundedCornerShape(8.dp)).pressSqueeze()
         ) {
           Icon(
             Icons.Default.Delete,
@@ -1408,7 +1410,7 @@ fun ScheduleFormatCard(
             tint = PaletteDarkText,
             modifier = Modifier.size(18.dp)
           )
-        }
+        } }
       }
 
       Spacer(modifier = Modifier.height(12.dp))
@@ -1504,7 +1506,7 @@ fun ScheduleFormatCard(
           contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
           modifier = Modifier
             .weight(1f)
-            .heightIn(min = 44.dp)
+            .heightIn(min = 44.dp).pressSqueeze()
         ) {
           Text(
             text = "Add to $selectedDate",
@@ -1524,7 +1526,7 @@ fun ScheduleFormatCard(
           contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
           modifier = Modifier
             .weight(1f)
-            .heightIn(min = 44.dp)
+            .heightIn(min = 44.dp).pressSqueeze()
         ) {
           Text(
             text = "Replace day schedule",
@@ -1596,11 +1598,11 @@ fun CopyDayScheduleDialog(
           onValueChange = { targetDate = it },
           label = { Text("To", color = PaletteDarkText) },
           trailingIcon = {
-            IconButton(onClick = {
+            com.example.ui.theme.Hint("Pick Date") { IconButton(onClick = {
               pickTargetDate(targetDate)
-            }) {
+            }, modifier = Modifier.pressSqueeze()) {
               Icon(Icons.Default.CalendarMonth, contentDescription = "Pick Date", tint = PaletteDarkText)
-            }
+            } }
           },
           shape = RoundedCornerShape(10.dp),
           modifier = Modifier.fillMaxWidth()
@@ -1636,18 +1638,18 @@ fun CopyDayScheduleDialog(
           containerColor = PaletteDeepSage,
           contentColor = PaletteCreamIvory
         ),
-        shape = RoundedCornerShape(10.dp)
+        shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze()
       ) {
         Text("Copy schedule", fontWeight = FontWeight.Bold)
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(onClick = onDismiss, modifier = Modifier.pressSqueeze()) {
         Text("Cancel", color = PaletteDarkText, fontWeight = FontWeight.Bold)
       }
     },
     containerColor = com.example.ui.theme.dialogBackground(PaletteCreamIvory),
-    shape = RoundedCornerShape(16.dp)
+    shape = RoundedCornerShape(16.dp), modifier = Modifier.entrance()
   )
 }
 
@@ -1727,18 +1729,18 @@ fun ApplyFormatDialog(
           containerColor = PaletteDeepSage,
           contentColor = PaletteCreamIvory
         ),
-        shape = RoundedCornerShape(10.dp)
+        shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze(selectedFormat != null)
       ) {
         Text("Apply to $targetDate", fontWeight = FontWeight.Bold)
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(onClick = onDismiss, modifier = Modifier.pressSqueeze()) {
         Text("Cancel", color = PaletteDarkText, fontWeight = FontWeight.Bold)
       }
     },
     containerColor = com.example.ui.theme.dialogBackground(PaletteCreamIvory),
-    shape = RoundedCornerShape(16.dp)
+    shape = RoundedCornerShape(16.dp), modifier = Modifier.entrance()
   )
 }
 
@@ -1801,18 +1803,18 @@ fun SaveDayAsFormatDialog(
           containerColor = PaletteDeepSage,
           contentColor = PaletteCreamIvory
         ),
-        shape = RoundedCornerShape(10.dp)
+        shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze(daySessions.isNotEmpty() && name.isNotBlank())
       ) {
         Text("Save format", fontWeight = FontWeight.Bold)
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(onClick = onDismiss, modifier = Modifier.pressSqueeze()) {
         Text("Cancel", color = PaletteDarkText, fontWeight = FontWeight.Bold)
       }
     },
     containerColor = com.example.ui.theme.dialogBackground(PaletteCreamIvory),
-    shape = RoundedCornerShape(16.dp)
+    shape = RoundedCornerShape(16.dp), modifier = Modifier.entrance()
   )
 }
 
@@ -2026,18 +2028,18 @@ fun CreateNewFormatDialog(
           containerColor = PaletteDeepSage,
           contentColor = PaletteCreamIvory
         ),
-        shape = RoundedCornerShape(10.dp)
+        shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze(formatName.isNotBlank())
       ) {
         Text("Save template", fontWeight = FontWeight.Bold)
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(onClick = onDismiss, modifier = Modifier.pressSqueeze()) {
         Text("Cancel", color = PaletteDarkText, fontWeight = FontWeight.Bold)
       }
     },
     containerColor = com.example.ui.theme.dialogBackground(PaletteCreamIvory),
-    shape = RoundedCornerShape(16.dp)
+    shape = RoundedCornerShape(16.dp), modifier = Modifier.entrance()
   )
 }
 
@@ -2130,12 +2132,12 @@ fun GoogleCalendarEventCard(
           }
 
           Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onEdit, modifier = Modifier.size(44.dp)) {
+            com.example.ui.theme.Hint("Edit") { IconButton(onClick = onEdit, modifier = Modifier.size(44.dp).pressSqueeze()) {
               Icon(Icons.Default.Edit, contentDescription = "Edit", tint = PaletteDarkText, modifier = Modifier.size(18.dp))
-            }
-            IconButton(onClick = onDelete, modifier = Modifier.size(44.dp)) {
+            } }
+            com.example.ui.theme.Hint("Delete") { IconButton(onClick = onDelete, modifier = Modifier.size(44.dp).pressSqueeze()) {
               Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            }
+            } }
           }
         }
 
@@ -2554,7 +2556,7 @@ fun SessionEditDialog(
           contentColor = PaletteCreamIvory
         ),
         shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.testTag("save_schedule_button")
+        modifier = Modifier.testTag("save_schedule_button").pressSqueeze()
       ) {
         Text("Save schedule", fontWeight = FontWeight.Bold)
       }
@@ -2562,17 +2564,17 @@ fun SessionEditDialog(
     dismissButton = {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (sessionToEdit != null && onDelete != null) {
-          TextButton(onClick = onDelete) {
+          TextButton(onClick = onDelete, modifier = Modifier.pressSqueeze()) {
             Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
           }
         }
-        TextButton(onClick = onDismiss) {
+        TextButton(onClick = onDismiss, modifier = Modifier.pressSqueeze()) {
           Text("Cancel", color = PaletteDarkText, fontWeight = FontWeight.Bold)
         }
       }
     },
     containerColor = com.example.ui.theme.dialogBackground(PaletteCreamIvory),
-    shape = RoundedCornerShape(16.dp)
+    shape = RoundedCornerShape(16.dp), modifier = Modifier.entrance()
   )
 }
 

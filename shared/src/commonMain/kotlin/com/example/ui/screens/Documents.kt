@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -150,8 +151,8 @@ fun UploadDocumentButton(viewModel: StudyPilotViewModel, presetSubject: String? 
     }
   }
   if (pick == null) return
-  if (outlined) OutlinedButton(onClick = onClick, enabled = !picking, modifier = modifier) { UploadLabel() }
-  else Button(onClick = onClick, enabled = !picking, modifier = modifier) { UploadLabel() }
+  if (outlined) OutlinedButton(onClick = onClick, enabled = !picking, modifier = (modifier).pressSqueeze(!picking)) { UploadLabel() }
+  else Button(onClick = onClick, enabled = !picking, modifier = (modifier).pressSqueeze(!picking)) { UploadLabel() }
 
   picked?.let { file ->
     ChooseSubjectDialog(
@@ -197,7 +198,7 @@ fun AutoImportDocumentsButton(viewModel: StudyPilotViewModel, presetSubject: Str
       }
     },
     enabled = !picking,
-    modifier = modifier
+    modifier = (modifier).pressSqueeze(!picking)
   ) {
     Icon(Icons.Default.DriveFolderUpload, contentDescription = null, modifier = Modifier.size(18.dp))
     Spacer(Modifier.width(6.dp))
@@ -228,7 +229,7 @@ fun ImportFolderDocumentsButton(viewModel: StudyPilotViewModel, presetSubject: S
       }
     },
     enabled = !picking,
-    modifier = modifier
+    modifier = (modifier).pressSqueeze(!picking)
   ) {
     Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
     Spacer(Modifier.width(6.dp))
@@ -453,11 +454,11 @@ internal fun SplitPaneDocumentDialog(
                   TextButton(onClick = {
                     selectedPages = (1..pages.size).toSet()
                     rangeInput = "1-${pages.size}"
-                  }) { Text("All") }
+                  }, modifier = Modifier.pressSqueeze()) { Text("All") }
                   TextButton(onClick = {
                     selectedPages = emptySet()
                     rangeInput = ""
-                  }) { Text("None") }
+                  }, modifier = Modifier.pressSqueeze()) { Text("None") }
                 }
 
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -569,7 +570,7 @@ internal fun SplitPaneDocumentDialog(
           }
 
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss, modifier = Modifier.pressSqueeze()) { Text("Cancel") }
             Spacer(Modifier.width(8.dp))
             Button(
               onClick = {
@@ -577,7 +578,7 @@ internal fun SplitPaneDocumentDialog(
                 val subset = if (pages.size > 1 && selectedPages.size in 1 until pages.size) selectedPages.toSet() else null
                 onConfirm(sub, subset)
               },
-              enabled = !extracting && (!creating || newName.isNotBlank()) && (pages.isEmpty() || selectedPages.isNotEmpty())
+              enabled = !extracting && (!creating || newName.isNotBlank()) && (pages.isEmpty() || selectedPages.isNotEmpty()), modifier = Modifier.pressSqueeze()
             ) {
               Text(if (pages.size > 1 && selectedPages.size < pages.size) "Scan ${selectedPages.size} selected" else "Add & Scan")
             }
@@ -618,7 +619,7 @@ fun QuizPrepOverlay(viewModel: StudyPilotViewModel) {
           style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-          TextButton(onClick = { viewModel.cancelQuizPrep() }) { Text("Cancel") }
+          TextButton(onClick = { viewModel.cancelQuizPrep() }, modifier = Modifier.pressSqueeze()) { Text("Cancel") }
         }
       }
     }
@@ -729,9 +730,9 @@ fun DocumentPreviewOverlay(viewModel: StudyPilotViewModel) {
             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
           )
           Icon(Icons.Default.OpenInFull, contentDescription = "Restore preview", modifier = Modifier.size(16.dp))
-          IconButton(onClick = viewModel::closePreview, modifier = Modifier.size(28.dp)) {
+          com.example.ui.theme.Hint("Close preview") { IconButton(onClick = viewModel::closePreview, modifier = Modifier.size(28.dp).pressSqueeze()) {
             Icon(Icons.Default.Close, contentDescription = "Close preview", modifier = Modifier.size(16.dp))
-          }
+          } }
         }
       }
     }
@@ -898,11 +899,11 @@ fun DocumentPreviewDialog(
             }
           }
           if (onMinimize != null) {
-            TextButton(onClick = onMinimize, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+            TextButton(onClick = onMinimize, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.pressSqueeze()) {
               Text("Minimize", maxLines = 1, softWrap = false)
             }
           }
-          TextButton(onClick = onDismiss, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+          TextButton(onClick = onDismiss, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.pressSqueeze()) {
             Text("Close", maxLines = 1, softWrap = false)
           }
         }
@@ -936,28 +937,28 @@ fun DocumentPreviewDialog(
                   TextButton(
                     onClick = { if (focusedPage > 1) { focusedPage--; onPageChange(focusedPage) } },
                     enabled = focusedPage > 1,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.pressSqueeze(focusedPage > 1)
                   ) { Text("Prev", maxLines = 1, softWrap = false) }
                   TextButton(
                     onClick = { if (focusedPage < totalPages) { focusedPage++; onPageChange(focusedPage) } },
                     enabled = focusedPage < totalPages,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.pressSqueeze(focusedPage < totalPages)
                   ) { Text("Next", maxLines = 1, softWrap = false) }
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(
                   onClick = { zoom = (zoom - 0.25f).coerceAtLeast(0.5f) },
                   enabled = zoom > 0.5f,
-                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.pressSqueeze(zoom > 0.5f)
                 ) { Text("−", maxLines = 1, softWrap = false) }
                 TextButton(
                   onClick = { zoom = 1f },
-                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.pressSqueeze()
                 ) { Text("${(zoom * 100).toInt()}%", maxLines = 1, softWrap = false) }
                 TextButton(
                   onClick = { zoom = (zoom + 0.25f).coerceAtMost(3f) },
                   enabled = zoom < 3f,
-                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.pressSqueeze(zoom < 3f)
                 ) { Text("+", maxLines = 1, softWrap = false) }
               }
               HorizontalDivider()

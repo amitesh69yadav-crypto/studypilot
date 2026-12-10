@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.entrance
 import androidx.compose.foundation.clickable
 import com.example.platform.LocalPlatformActions
 import com.example.platform.PlatformBackHandler
@@ -203,7 +205,7 @@ fun ProgressScreen(
         OutlinedButton(
           onClick = { showExportDialog = true },
           shape = RoundedCornerShape(10.dp),
-          modifier = Modifier.heightIn(min = 44.dp),
+          modifier = Modifier.heightIn(min = 44.dp).pressSqueeze(),
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
         ) {
           Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -833,7 +835,7 @@ fun ProgressScreen(
                 )
                 showExportDialog = false
               },
-              modifier = Modifier.weight(1f)
+              modifier = Modifier.weight(1f).pressSqueeze()
             ) { Text("Excel (.xlsx)", maxLines = 1) }
             Button(
               onClick = {
@@ -844,17 +846,17 @@ fun ProgressScreen(
                 )
                 showExportDialog = false
               },
-              modifier = Modifier.weight(1f)
+              modifier = Modifier.weight(1f).pressSqueeze()
             ) { Text("Word (.docx)", maxLines = 1) }
           }
         }
       },
       confirmButton = {
-        TextButton(onClick = { actions.copyText(summary, "Summary copied") }) { Text("Copy summary") }
+        TextButton(onClick = { actions.copyText(summary, "Summary copied") }, modifier = Modifier.pressSqueeze()) { Text("Copy summary") }
       },
       dismissButton = {
-        TextButton(onClick = { showExportDialog = false }) { Text("Close") }
-      }
+        TextButton(onClick = { showExportDialog = false }, modifier = Modifier.pressSqueeze()) { Text("Close") }
+      }, modifier = Modifier.entrance()
     )
   }
 }

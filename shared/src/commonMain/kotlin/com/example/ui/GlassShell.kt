@@ -501,13 +501,16 @@ fun GlassCircleButton(
   modifier: Modifier = Modifier,
   onClick: () -> Unit
 ) {
-  Box(
-    modifier
-      .size(size)
-      .pressable(onClick) { glass(CircleShape, glass) },
-    contentAlignment = Alignment.Center
-  ) {
-    Icon(icon, contentDescription = description, tint = glass.text, modifier = Modifier.size(17.dp))
+  // Its label shows on hover: the first after a short wait, the next ones at once.
+  com.example.ui.theme.Hint(description, modifier) {
+    Box(
+      Modifier
+        .size(size)
+        .pressable(onClick) { glass(CircleShape, glass) },
+      contentAlignment = Alignment.Center
+    ) {
+      Icon(icon, contentDescription = description, tint = glass.text, modifier = Modifier.size(17.dp))
+    }
   }
 }
 

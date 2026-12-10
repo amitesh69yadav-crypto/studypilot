@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.entrance
 import com.example.platform.LocalPlatformActions
 import com.example.platform.PlatformBackHandler
 import androidx.compose.foundation.layout.WindowInsets
@@ -133,18 +135,18 @@ fun ActiveQuizScreen(
           }
         },
         navigationIcon = {
-          IconButton(onClick = { showExitConfirmDialog = true }) {
+          com.example.ui.theme.Hint("Exit Quiz") { IconButton(onClick = { showExitConfirmDialog = true }, modifier = Modifier.pressSqueeze()) {
             Icon(Icons.Default.Close, contentDescription = "Exit Quiz")
-          }
+          } }
         },
         actions = {
-          IconButton(onClick = { viewModel.toggleFlagCurrentQuestion() }) {
+          com.example.ui.theme.Hint("Flag for review") { IconButton(onClick = { viewModel.toggleFlagCurrentQuestion() }, modifier = Modifier.pressSqueeze()) {
             Icon(
               imageVector = if (isFlagged) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
               contentDescription = "Flag for review",
               tint = if (isFlagged) AmberAccent else MaterialTheme.colorScheme.onSurfaceVariant
             )
-          }
+          } }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
       )
@@ -210,6 +212,13 @@ fun ActiveQuizScreen(
 
         // Question Card
         item {
+          // The next question slides in from the right, the previous one from the left.
+          com.example.ui.theme.SlideSwitch(currentIndex) { shownIndex ->
+            @Suppress("NAME_SHADOWING")
+            val currentQuestion = quizState.questions.getOrNull(shownIndex) ?: return@SlideSwitch
+            val userAnswer = quizState.userAnswers[currentQuestion.id] ?: ""
+            val isFlagged = quizState.flaggedQuestionIds.contains(currentQuestion.id)
+
           Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
@@ -280,10 +289,18 @@ fun ActiveQuizScreen(
               )
             }
           }
+          }
         }
 
         // Answer Input Area
         item {
+          // The next question slides in from the right, the previous one from the left.
+          com.example.ui.theme.SlideSwitch(currentIndex) { shownIndex ->
+            @Suppress("NAME_SHADOWING")
+            val currentQuestion = quizState.questions.getOrNull(shownIndex) ?: return@SlideSwitch
+            val userAnswer = quizState.userAnswers[currentQuestion.id] ?: ""
+            val isFlagged = quizState.flaggedQuestionIds.contains(currentQuestion.id)
+
           when (currentQuestion.questionType) {
             "MULTIPLE_CHOICE" -> {
               val options = currentQuestion.optionsJson
@@ -343,7 +360,7 @@ fun ActiveQuizScreen(
                     ),
                     modifier = Modifier
                       .weight(1f)
-                      .height(56.dp)
+                      .height(56.dp).pressSqueeze()
                   ) {
                     Text(tf, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                   }
@@ -397,6 +414,7 @@ fun ActiveQuizScreen(
               }
             }
           }
+          }
         }
       }
 
@@ -416,7 +434,7 @@ fun ActiveQuizScreen(
           OutlinedButton(
             onClick = { viewModel.previousQuestion() },
             enabled = currentIndex > 0,
-            shape = RoundedCornerShape(10.dp)
+            shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze(currentIndex > 0)
           ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
@@ -428,7 +446,7 @@ fun ActiveQuizScreen(
               onClick = { viewModel.submitActiveQuiz() },
               enabled = !quizState.isEvaluating,
               shape = RoundedCornerShape(10.dp),
-              colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess)
+              colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess), modifier = Modifier.pressSqueeze(!quizState.isEvaluating)
             ) {
               if (quizState.isEvaluating) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White)
@@ -443,7 +461,7 @@ fun ActiveQuizScreen(
           } else {
             Button(
               onClick = { viewModel.nextQuestion() },
-              shape = RoundedCornerShape(10.dp)
+              shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze()
             ) {
               Text("Next")
               Spacer(modifier = Modifier.width(4.dp))
@@ -466,16 +484,16 @@ fun ActiveQuizScreen(
             showExitConfirmDialog = false
             viewModel.exitActiveQuiz()
           },
-          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), modifier = Modifier.pressSqueeze()
         ) {
           Text("Exit")
         }
       },
       dismissButton = {
-        TextButton(onClick = { showExitConfirmDialog = false }) {
+        TextButton(onClick = { showExitConfirmDialog = false }, modifier = Modifier.pressSqueeze()) {
           Text("Resume")
         }
-      }
+      }, modifier = Modifier.entrance()
     )
   }
 }
@@ -562,7 +580,7 @@ fun QuizResultsView(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 modifier = Modifier
                   .weight(1f)
-                  .heightIn(min = 48.dp)
+                  .heightIn(min = 48.dp).pressSqueeze()
               ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
@@ -576,7 +594,7 @@ fun QuizResultsView(
               contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
               modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 48.dp)
+                .heightIn(min = 48.dp).pressSqueeze()
             ) {
               Text("Done", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }

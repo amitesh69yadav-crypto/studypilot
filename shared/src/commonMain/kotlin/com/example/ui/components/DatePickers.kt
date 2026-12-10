@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.ui.Modifier
+import com.example.ui.theme.pressSqueeze
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,9 +37,9 @@ fun rememberDatePicker(onPicked: (String) -> Unit): (String) -> Unit {
         TextButton(onClick = {
           state.selectedDateMillis?.let { onPicked(format.format(Date(it))) }
           startDate = null
-        }) { Text("OK") }
+        }, modifier = Modifier.pressSqueeze()) { Text("OK") }
       },
-      dismissButton = { TextButton(onClick = { startDate = null }) { Text("Cancel") } }
+      dismissButton = { TextButton(onClick = { startDate = null }, modifier = Modifier.pressSqueeze()) { Text("Cancel") } }
     ) {
       DatePicker(state = state)
     }

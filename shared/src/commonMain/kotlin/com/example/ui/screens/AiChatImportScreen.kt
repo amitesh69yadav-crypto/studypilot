@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.smoothHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.LaunchedEffect
@@ -400,9 +402,9 @@ private fun ChatLibraryTab(
       leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = PaletteDeepSage) },
       trailingIcon = {
         if (searchQuery.isNotEmpty()) {
-          IconButton(onClick = { searchQuery = "" }) {
+          com.example.ui.theme.Hint("Clear search") { IconButton(onClick = { searchQuery = "" }, modifier = Modifier.pressSqueeze()) {
             Icon(Icons.Default.Close, contentDescription = "Clear search", tint = PaletteDarkText.copy(alpha = 0.6f))
-          }
+          } }
         }
       },
       shape = RoundedCornerShape(14.dp),
@@ -504,7 +506,7 @@ private fun ChatLibraryTab(
               shape = RoundedCornerShape(12.dp),
               modifier = Modifier
                 .heightIn(min = 48.dp)
-                .testTag("empty_state_import_button")
+                .testTag("empty_state_import_button").pressSqueeze()
             ) {
               Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
@@ -673,9 +675,9 @@ private fun ImportedChatCard(
         }
 
         Box {
-          IconButton(onClick = { showMenu = true }) {
+          com.example.ui.theme.Hint("Options") { IconButton(onClick = { showMenu = true }, modifier = Modifier.pressSqueeze()) {
             Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = PaletteDarkText.copy(alpha = 0.7f))
-          }
+          } }
           DropdownMenu(
             expanded = showMenu,
             onDismissRequest = { showMenu = false }
@@ -806,7 +808,7 @@ private fun ImportedChatCard(
             colors = ButtonDefaults.outlinedButtonColors(contentColor = PaletteDeepSage),
             border = ButtonDefaults.outlinedButtonBorder.copy(brush = SolidColor(PaletteMediumSage)),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            modifier = Modifier.heightIn(min = 44.dp)
+            modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
           ) {
             Icon(Icons.Default.DriveFileMove, contentDescription = "Move Subject", modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(4.dp))
@@ -819,7 +821,7 @@ private fun ImportedChatCard(
             colors = ButtonDefaults.outlinedButtonColors(contentColor = PaletteDarkText),
             border = ButtonDefaults.outlinedButtonBorder.copy(brush = SolidColor(PaletteMediumSage)),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            modifier = Modifier.heightIn(min = 44.dp)
+            modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
           ) {
             Icon(Icons.Default.Source, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(4.dp))
@@ -901,9 +903,9 @@ private fun LearningMemoryTab(
       leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = PaletteDeepSage) },
       trailingIcon = {
         if (searchQuery.isNotEmpty()) {
-          IconButton(onClick = { searchQuery = "" }) {
+          com.example.ui.theme.Hint("Clear") { IconButton(onClick = { searchQuery = "" }, modifier = Modifier.pressSqueeze()) {
             Icon(Icons.Default.Close, contentDescription = "Clear", tint = PaletteDarkText.copy(alpha = 0.6f))
-          }
+          } }
         }
       },
       shape = RoundedCornerShape(14.dp),
@@ -1112,9 +1114,9 @@ private fun ExtractedConceptCard(
         }
 
         Box {
-          IconButton(onClick = { showMenu = true }) {
+          com.example.ui.theme.Hint("Options") { IconButton(onClick = { showMenu = true }, modifier = Modifier.pressSqueeze()) {
             Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = PaletteDarkText.copy(alpha = 0.7f))
-          }
+          } }
           DropdownMenu(
             expanded = showMenu,
             onDismissRequest = { showMenu = false }
@@ -1191,7 +1193,9 @@ private fun ExtractedConceptCard(
           color = PaletteDarkText.copy(alpha = 0.85f),
           maxLines = if (isExpanded) Int.MAX_VALUE else 3,
           overflow = TextOverflow.Ellipsis,
-          lineHeight = 18.sp
+          lineHeight = 18.sp,
+          // More lines grow in smoothly instead of snapping.
+          modifier = Modifier.smoothHeight()
         )
       }
 
@@ -1298,7 +1302,7 @@ private fun ExtractedConceptCard(
           contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
           modifier = Modifier
             .heightIn(min = 44.dp)
-            .testTag("quiz_drill_button_${concept.id}")
+            .testTag("quiz_drill_button_${concept.id}").pressSqueeze()
         ) {
           Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(4.dp))
@@ -1708,9 +1712,9 @@ private fun ImportChatTab(
         },
         trailingIcon = {
           if (chatUrl.isNotEmpty()) {
-            IconButton(onClick = { chatUrl = "" }) {
+            com.example.ui.theme.Hint("Clear URL") { IconButton(onClick = { chatUrl = "" }, modifier = Modifier.pressSqueeze()) {
               Icon(Icons.Default.Close, contentDescription = "Clear URL", tint = PaletteDarkText.copy(alpha = 0.6f))
-            }
+            } }
           }
         },
         singleLine = true,
@@ -1773,7 +1777,7 @@ private fun ImportChatTab(
           shape = RoundedCornerShape(8.dp),
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
           border = BorderStroke(1.dp, PaletteMediumSage),
-          modifier = Modifier.heightIn(min = 44.dp)
+          modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
         ) {
           Text("Sample ChatGPT Link", fontSize = 12.sp, color = PaletteDarkText, maxLines = 1, softWrap = false)
         }
@@ -1786,7 +1790,7 @@ private fun ImportChatTab(
           shape = RoundedCornerShape(8.dp),
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
           border = BorderStroke(1.dp, PaletteMediumSage),
-          modifier = Modifier.heightIn(min = 44.dp)
+          modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
         ) {
           Text("Sample Claude link", fontSize = 12.sp, color = PaletteDarkText, maxLines = 1, softWrap = false)
         }
@@ -2011,7 +2015,7 @@ private fun ImportChatTab(
       modifier = Modifier
         .fillMaxWidth()
         .heightIn(min = 52.dp)
-        .testTag("analyze_and_extract_button"),
+        .testTag("analyze_and_extract_button").pressSqueeze(isButtonEnabled),
       shape = RoundedCornerShape(14.dp),
       colors = ButtonDefaults.buttonColors(
         containerColor = PaletteDeepSage,
@@ -2147,9 +2151,9 @@ private fun ExtractionPreviewDialog(
             )
           }
 
-          IconButton(onClick = onDiscard, modifier = Modifier.size(48.dp)) {
+          com.example.ui.theme.Hint("Close") { IconButton(onClick = onDiscard, modifier = Modifier.size(48.dp).pressSqueeze()) {
             Icon(Icons.Default.Close, contentDescription = "Close", tint = PaletteDarkText)
-          }
+          } }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -2407,7 +2411,7 @@ private fun ExtractionPreviewDialog(
             onClick = onDiscard,
             modifier = Modifier
               .weight(1f)
-              .heightIn(min = 48.dp),
+              .heightIn(min = 48.dp).pressSqueeze(),
             shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = PaletteDarkText)
           ) {
@@ -2428,7 +2432,7 @@ private fun ExtractionPreviewDialog(
             modifier = Modifier
               .weight(1f)
               .heightIn(min = 48.dp)
-              .testTag("confirm_save_concepts_button"),
+              .testTag("confirm_save_concepts_button").pressSqueeze(subjectMode != "CREATE_NEW" || newSubjectName.isNotBlank()),
             shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
             colors = ButtonDefaults.buttonColors(
               containerColor = PaletteDeepSage,
@@ -2597,7 +2601,7 @@ private fun MoveChatToSubjectDialog(
         ) {
           OutlinedButton(
             onClick = onDismiss,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).pressSqueeze(),
             shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp))
           ) {
             Text("Cancel", maxLines = 1, softWrap = false)
@@ -2613,7 +2617,7 @@ private fun MoveChatToSubjectDialog(
               }
             },
             enabled = if (createNew) newName.isNotBlank() else selected != null,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).pressSqueeze(if (createNew) newName.isNotBlank() else selected != null),
             shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
             colors = ButtonDefaults.buttonColors(
               containerColor = PaletteDeepSage,
@@ -2679,9 +2683,9 @@ private fun InspectSourceChatDialog(
             )
           }
 
-          IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+          com.example.ui.theme.Hint("Close") { IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp).pressSqueeze()) {
             Icon(Icons.Default.Close, contentDescription = "Close", tint = PaletteDarkText)
-          }
+          } }
         }
 
         if (chat.sourceUrl.isNotBlank()) {
@@ -2739,7 +2743,7 @@ private fun InspectSourceChatDialog(
 
         Button(
           onClick = onDismiss,
-          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).pressSqueeze(),
           shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
           colors = ButtonDefaults.buttonColors(
             containerColor = PaletteDeepSage,
@@ -2817,7 +2821,7 @@ private fun EditChatDetailsDialog(
         ) {
           OutlinedButton(
             onClick = onDismiss,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).pressSqueeze(),
             shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp))
           ) {
             Text("Cancel", maxLines = 1, softWrap = false)
@@ -2827,7 +2831,7 @@ private fun EditChatDetailsDialog(
               val subjId = subjects.find { it.name.equals(selectedSubjectName, ignoreCase = true) }?.id ?: chat.subjectId
               onSave(chat.copy(title = title, subjectName = selectedSubjectName, subjectId = subjId, tags = tags))
             },
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).pressSqueeze(),
             shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp)),
             colors = ButtonDefaults.buttonColors(
               containerColor = PaletteDeepSage,
@@ -2944,7 +2948,7 @@ private fun EditConceptDialog(
         ) {
           OutlinedButton(
             onClick = onDismiss,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).pressSqueeze(),
             shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp))
           ) {
             Text("Cancel", maxLines = 1, softWrap = false)
@@ -2962,7 +2966,7 @@ private fun EditConceptDialog(
                 )
               )
             },
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).pressSqueeze(),
             shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp)),
             colors = ButtonDefaults.buttonColors(
               containerColor = PaletteDeepSage,

@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.smoothHeight
+import com.example.ui.theme.shake
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -174,6 +178,9 @@ private fun CloudSection(viewModel: StudyPilotViewModel) {
   Spacer(Modifier.height(8.dp))
   var newKey by remember { mutableStateOf("") }
   val detected = viewModel.providerOfKey(newKey)
+  // Adding a key the app can't place shakes the field instead of doing nothing.
+  val keyShake = com.example.ui.theme.rememberShake()
+  val shakeScope = androidx.compose.runtime.rememberCoroutineScope()
   OutlinedTextField(
     value = newKey,
     onValueChange = { newKey = it.trim() },
@@ -189,10 +196,18 @@ private fun CloudSection(viewModel: StudyPilotViewModel) {
         }
       )
     },
-    modifier = Modifier.fillMaxWidth()
+    isError = newKey.isNotBlank() && detected == null,
+    modifier = Modifier.fillMaxWidth().shake(keyShake)
   )
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-    Button(onClick = { viewModel.addApiKey(newKey); newKey = "" }, enabled = newKey.isNotBlank() && detected != null) { Text("Add key") }
+    Button(
+      onClick = {
+        if (detected == null) shakeScope.launch { keyShake.play() }
+        else { viewModel.addApiKey(newKey); newKey = "" }
+      },
+      enabled = newKey.isNotBlank(),
+      modifier = Modifier.pressSqueeze(newKey.isNotBlank())
+    ) { Text("Add key") }
     // Where to get a key: every provider, with its cost note.
     var getOpen by remember { mutableStateOf(false) }
     Box {
@@ -216,100 +231,103 @@ private fun CloudSection(viewModel: StudyPilotViewModel) {
   KeyJobs(viewModel, withKeys, advanced)
   Spacer(Modifier.height(8.dp))
   androidx.compose.material3.TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced: provider, model and which key does what") }
-  if (advanced) {
+  // Opens to its full height smoothly instead of snapping.
+  Column(Modifier.smoothHeight()) {
+      if (advanced) {
 
-  androidx.compose.material3.ExposedDropdownMenuBox(expanded = pickerOpen, onExpandedChange = { pickerOpen = !pickerOpen }) {
-    OutlinedTextField(
-      value = provider.label + if (provider in withKeys) "  ✓" else "",
-      onValueChange = {},
-      readOnly = true,
-      label = { Text("Provider") },
-      trailingIcon = { androidx.compose.material3.ExposedDropdownMenuDefaults.TrailingIcon(expanded = pickerOpen) },
-      modifier = Modifier.fillMaxWidth().menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable)
-    )
-    ExposedDropdownMenu(expanded = pickerOpen, onDismissRequest = { pickerOpen = false }) {
-      com.example.data.ai.llm.CloudProvider.entries.forEach { option ->
-        androidx.compose.material3.DropdownMenuItem(
-          text = {
-            Column {
-              Text(option.label + if (option in withKeys) "  ✓ key saved" else "", fontWeight = FontWeight.SemiBold)
-              Text(option.costNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    androidx.compose.material3.ExposedDropdownMenuBox(expanded = pickerOpen, onExpandedChange = { pickerOpen = !pickerOpen }) {
+      OutlinedTextField(
+        value = provider.label + if (provider in withKeys) "  ✓" else "",
+        onValueChange = {},
+        readOnly = true,
+        label = { Text("Provider") },
+        trailingIcon = { androidx.compose.material3.ExposedDropdownMenuDefaults.TrailingIcon(expanded = pickerOpen) },
+        modifier = Modifier.fillMaxWidth().menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable)
+      )
+      ExposedDropdownMenu(expanded = pickerOpen, onDismissRequest = { pickerOpen = false }) {
+        com.example.data.ai.llm.CloudProvider.entries.forEach { option ->
+          androidx.compose.material3.DropdownMenuItem(
+            text = {
+              Column {
+                Text(option.label + if (option in withKeys) "  ✓ key saved" else "", fontWeight = FontWeight.SemiBold)
+                Text(option.costNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              }
+            },
+            onClick = {
+              pickerOpen = false
+              if (option != provider) viewModel.selectCloudProvider(option)
             }
-          },
-          onClick = {
-            pickerOpen = false
-            if (option != provider) viewModel.selectCloudProvider(option)
-          }
-        )
+          )
+        }
       }
     }
-  }
-  Text(provider.costNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-  if (provider.keyUrl.isNotBlank()) {
-    androidx.compose.material3.TextButton(onClick = { actions.openUrl(provider.keyUrl) }) { Text("Get a ${provider.label} key") }
-  } else {
-    Spacer(Modifier.height(6.dp))
-  }
+    Text(provider.costNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    if (provider.keyUrl.isNotBlank()) {
+      androidx.compose.material3.TextButton(onClick = { actions.openUrl(provider.keyUrl) }) { Text("Get a ${provider.label} key") }
+    } else {
+      Spacer(Modifier.height(6.dp))
+    }
 
-  if (provider == com.example.data.ai.llm.CloudProvider.CUSTOM) {
+    if (provider == com.example.data.ai.llm.CloudProvider.CUSTOM) {
+      OutlinedTextField(
+        value = urlInput,
+        onValueChange = { urlInput = it },
+        label = { Text("API address") },
+        placeholder = { Text("https://example.com/v1") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+      )
+      Spacer(Modifier.height(6.dp))
+    }
     OutlinedTextField(
-      value = urlInput,
-      onValueChange = { urlInput = it },
-      label = { Text("API address") },
-      placeholder = { Text("https://example.com/v1") },
+      value = keyInput,
+      onValueChange = { keyInput = it.trim() },
+      label = { Text("${provider.label} API key") },
       singleLine = true,
+      visualTransformation = if (showKey) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+      trailingIcon = {
+        androidx.compose.material3.IconButton(onClick = { showKey = !showKey }) {
+          Icon(if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = if (showKey) "Hide key" else "Show key")
+        }
+      },
       modifier = Modifier.fillMaxWidth()
     )
     Spacer(Modifier.height(6.dp))
-  }
-  OutlinedTextField(
-    value = keyInput,
-    onValueChange = { keyInput = it.trim() },
-    label = { Text("${provider.label} API key") },
-    singleLine = true,
-    visualTransformation = if (showKey) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
-    trailingIcon = {
-      androidx.compose.material3.IconButton(onClick = { showKey = !showKey }) {
-        Icon(if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = if (showKey) "Hide key" else "Show key")
-      }
-    },
-    modifier = Modifier.fillMaxWidth()
-  )
-  Spacer(Modifier.height(6.dp))
-  OutlinedTextField(
-    value = modelInput,
-    onValueChange = { modelInput = it },
-    label = { Text("Model (blank = ${provider.preferredModels.firstOrNull() ?: "first available"})") },
-    singleLine = true,
-    modifier = Modifier.fillMaxWidth()
-  )
-  if (models.isNotEmpty()) {
-    Text(
-      "Available: ${models.take(12).joinToString(", ")}",
-      style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      maxLines = 3
+    OutlinedTextField(
+      value = modelInput,
+      onValueChange = { modelInput = it },
+      label = { Text("Model (blank = ${provider.preferredModels.firstOrNull() ?: "first available"})") },
+      singleLine = true,
+      modifier = Modifier.fillMaxWidth()
     )
-  }
-  Spacer(Modifier.height(8.dp))
-  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-    Button(
-      onClick = { viewModel.setCloudConfig(keyInput, modelInput, urlInput) },
-      enabled = !checking && keyInput.isNotBlank(),
-      colors = ButtonDefaults.buttonColors(
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary
+    if (models.isNotEmpty()) {
+      Text(
+        "Available: ${models.take(12).joinToString(", ")}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 3
       )
-    ) { Text("Save and test") }
-    if (key.isNotBlank()) {
-      OutlinedButton(onClick = { viewModel.removeCloudKey() }, enabled = !checking) { Text("Remove key") }
     }
-    if (checking) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-  }
-  status?.let {
-    Spacer(Modifier.height(6.dp))
-    Text(it, style = MaterialTheme.typography.bodySmall)
-  }
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+      Button(
+        onClick = { viewModel.setCloudConfig(keyInput, modelInput, urlInput) },
+        enabled = !checking && keyInput.isNotBlank(),
+        colors = ButtonDefaults.buttonColors(
+          containerColor = MaterialTheme.colorScheme.primary,
+          contentColor = MaterialTheme.colorScheme.onPrimary
+        ), modifier = Modifier.pressSqueeze(!checking && keyInput.isNotBlank())
+      ) { Text("Save and test") }
+      if (key.isNotBlank()) {
+        OutlinedButton(onClick = { viewModel.removeCloudKey() }, enabled = !checking, modifier = Modifier.pressSqueeze(!checking)) { Text("Remove key") }
+      }
+      if (checking) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+    }
+    status?.let {
+      Spacer(Modifier.height(6.dp))
+      Text(it, style = MaterialTheme.typography.bodySmall)
+    }
+    }
   }
   Spacer(Modifier.height(8.dp))
   Row(verticalAlignment = Alignment.Top) {
@@ -383,11 +401,11 @@ private fun PhoneModelSection(viewModel: StudyPilotViewModel) {
               style = MaterialTheme.typography.bodySmall,
               modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = { viewModel.cancelPhoneDownload() }) { Text("Pause") }
+            TextButton(onClick = { viewModel.cancelPhoneDownload() }, modifier = Modifier.pressSqueeze()) { Text("Pause") }
           }
         }
         isInstalled -> {
-          TextButton(onClick = { viewModel.deletePhoneModel(model) }) { Text("Delete") }
+          TextButton(onClick = { viewModel.deletePhoneModel(model) }, modifier = Modifier.pressSqueeze()) { Text("Delete") }
         }
         else -> {
           failed?.let {
@@ -396,7 +414,7 @@ private fun PhoneModelSection(viewModel: StudyPilotViewModel) {
           Spacer(Modifier.height(6.dp))
           OutlinedButton(
             onClick = { viewModel.downloadPhoneModel(model) },
-            enabled = download !is DownloadState.Running
+            enabled = download !is DownloadState.Running, modifier = Modifier.pressSqueeze(download !is DownloadState.Running)
           ) { Text(if (failed != null) "Resume download" else "Download") }
         }
       }
@@ -460,10 +478,10 @@ private fun PcSection(viewModel: StudyPilotViewModel) {
       colors = ButtonDefaults.buttonColors(
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary
-      )
+      ), modifier = Modifier.pressSqueeze(!checking)
     ) { Text("Save and test") }
     // Looking for a PC on the network only makes sense from the phone.
-    if (!com.example.ui.theme.LocalIsDesktop.current) OutlinedButton(onClick = { viewModel.findPc() }, enabled = !checking) { Text("Find") }
+    if (!com.example.ui.theme.LocalIsDesktop.current) OutlinedButton(onClick = { viewModel.findPc() }, enabled = !checking, modifier = Modifier.pressSqueeze(!checking)) { Text("Find") }
     if (checking) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
   }
   status?.let {

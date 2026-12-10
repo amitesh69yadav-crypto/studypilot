@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.ui.theme.pressSqueeze
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.EditNote
@@ -216,7 +217,7 @@ fun StudyPilotApp(viewModel: StudyPilotViewModel) {
               ),
               shape = RoundedCornerShape(8.dp),
               contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-              modifier = Modifier.heightIn(min = 40.dp)
+              modifier = Modifier.heightIn(min = 40.dp).pressSqueeze()
             ) {
               Icon(
                 imageVector = Icons.Default.AlarmOff,
@@ -440,18 +441,18 @@ fun StudyPilotApp(viewModel: StudyPilotViewModel) {
           ),
           navigationIcon = {
             if (isSubScreen) {
-              IconButton(onClick = { viewModel.navigateTo(Screen.Dashboard) }) {
+              com.example.ui.theme.Hint("Back to Dashboard") { IconButton(onClick = { viewModel.navigateTo(Screen.Dashboard) }, modifier = Modifier.pressSqueeze()) {
                 Icon(
                   imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                   contentDescription = "Back to Dashboard",
                   tint = MaterialTheme.colorScheme.onSurface
                 )
-              }
+              } }
             }
           },
           actions = {
             IconButton(
-              onClick = { viewModel.navigateTo(Screen.Tasks) }
+              onClick = { viewModel.navigateTo(Screen.Tasks) }, modifier = Modifier.pressSqueeze()
             ) {
               Box(
                 modifier = Modifier
@@ -490,7 +491,7 @@ fun StudyPilotApp(viewModel: StudyPilotViewModel) {
             }
 
             IconButton(
-              onClick = { viewModel.navigateTo(Screen.Settings) }
+              onClick = { viewModel.navigateTo(Screen.Settings) }, modifier = Modifier.pressSqueeze()
             ) {
               Surface(
                 shape = CircleShape,

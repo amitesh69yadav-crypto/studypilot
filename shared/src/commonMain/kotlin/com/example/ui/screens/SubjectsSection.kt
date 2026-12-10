@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -106,7 +107,7 @@ fun SubjectsGrid(
       title = "No subjects yet",
       description = "Add a subject for each course, then file your topics under it. You can quiz yourself on one subject at a time.",
       actionButton = {
-        Button(onClick = onAddSubject, shape = RoundedCornerShape(12.dp)) {
+        Button(onClick = onAddSubject, shape = RoundedCornerShape(12.dp), modifier = Modifier.pressSqueeze()) {
           Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(8.dp))
           Text("New subject")
@@ -159,7 +160,7 @@ fun SubjectsGrid(
     }
     item(span = { GridItemSpan(maxLineSpan) }) {
       Row {
-        OutlinedButton(onClick = onAddSubject, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp)) {
+        OutlinedButton(onClick = onAddSubject, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp).pressSqueeze()) {
           Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(8.dp))
           Text("New subject")
@@ -226,7 +227,7 @@ private fun SubjectCard(
           enabled = group.topics.isNotEmpty() && !quizBusy,
           interactionSource = quizHover,
           shape = RoundedCornerShape(10.dp),
-          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp), modifier = Modifier.pressSqueeze(group.topics.isNotEmpty() && !quizBusy)
         ) {
           Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(6.dp))
@@ -236,7 +237,7 @@ private fun SubjectCard(
           IconButton(
             onClick = onDelete,
             interactionSource = deleteHover,
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.size(40.dp).pressSqueeze()
           ) {
             Icon(
               Icons.Default.Delete,
@@ -265,7 +266,7 @@ fun SubjectHeader(
 ) {
   Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-      IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "All subjects") }
+      com.example.ui.theme.Hint("All subjects") { IconButton(onClick = onBack, modifier = Modifier.pressSqueeze()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "All subjects") } }
       SubjectDot(group)
       Spacer(Modifier.width(10.dp))
       Column(Modifier.weight(1f)) {
@@ -273,7 +274,7 @@ fun SubjectHeader(
         Text("${group.code} · ${topicCount(group.topics.size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
       if (onDelete != null) {
-        IconButton(onClick = onDelete) {
+        IconButton(onClick = onDelete, modifier = Modifier.pressSqueeze()) {
           Icon(Icons.Default.Delete, contentDescription = "Delete subject ${group.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
       }
@@ -293,14 +294,14 @@ fun SubjectHeader(
           onClick = onQuiz,
           enabled = group.topics.isNotEmpty() && !quizBusy,
           shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.heightIn(min = 48.dp)
+          modifier = Modifier.heightIn(min = 48.dp).pressSqueeze(group.topics.isNotEmpty() && !quizBusy)
         ) {
           Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(8.dp))
           Text(if (quizBusy) "Writing quiz..." else "Quiz this subject", fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
         uploadButton?.invoke()
-        OutlinedButton(onClick = onAddTopic, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp)) {
+        OutlinedButton(onClick = onAddTopic, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp).pressSqueeze()) {
           Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(6.dp))
           Text("Add topic", maxLines = 1)

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -109,11 +110,11 @@ private fun PcStorage(viewModel: StudyPilotViewModel) {
           style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
       }
-      TextButton(onClick = { viewModel.signOutGoogle() }) { Text("Sign out") }
+      TextButton(onClick = { viewModel.signOutGoogle() }, modifier = Modifier.pressSqueeze()) { Text("Sign out") }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      if (mode == "drive") Button(onClick = { viewModel.backupToDrive() }, enabled = !c.busy) { Text("Back up now") }
-      OutlinedButton(onClick = { viewModel.restoreFromDrive() }, enabled = !c.busy) { Text("Restore from Drive") }
+      if (mode == "drive") Button(onClick = { viewModel.backupToDrive() }, enabled = !c.busy, modifier = Modifier.pressSqueeze(!c.busy)) { Text("Back up now") }
+      OutlinedButton(onClick = { viewModel.restoreFromDrive() }, enabled = !c.busy, modifier = Modifier.pressSqueeze(!c.busy)) { Text("Restore from Drive") }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
       Column(Modifier.weight(1f)) {
@@ -132,13 +133,13 @@ private fun PcStorage(viewModel: StudyPilotViewModel) {
         "and create an OAuth client of type \"Desktop app\". Paste its ID and secret here.",
       style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
     )
-    TextButton(onClick = { actions.openUrl("https://console.cloud.google.com/apis/credentials") }) { Text("Open Google Cloud Console") }
+    TextButton(onClick = { actions.openUrl("https://console.cloud.google.com/apis/credentials") }, modifier = Modifier.pressSqueeze()) { Text("Open Google Cloud Console") }
     OutlinedTextField(value = clientId, onValueChange = { clientId = it }, singleLine = true, label = { Text("Client ID") }, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(
       value = secret, onValueChange = { secret = it }, singleLine = true, label = { Text("Client secret") },
       visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
     )
-    Button(onClick = { viewModel.signInGoogle(clientId, secret) }, enabled = clientId.isNotBlank() && secret.isNotBlank() && !c.busy) { Text("Sign in with Google") }
+    Button(onClick = { viewModel.signInGoogle(clientId, secret) }, enabled = clientId.isNotBlank() && secret.isNotBlank() && !c.busy, modifier = Modifier.pressSqueeze(clientId.isNotBlank() && secret.isNotBlank() && !c.busy)) { Text("Sign in with Google") }
   }
   c.results["Google Drive"]?.let { Text("Google Drive: $it", style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("Couldn't")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
   if (c.busy && c.progress != null) Text(c.progress!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)

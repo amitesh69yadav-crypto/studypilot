@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.entrance
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.clickable
@@ -142,7 +144,7 @@ fun TasksScreen(
           title = "No deadlines scheduled",
           description = "Add exams, lab reports and assignments with their due dates.",
           actionButton = {
-            Button(onClick = { showAddDialog = true }, shape = RoundedCornerShape(12.dp)) {
+            Button(onClick = { showAddDialog = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.pressSqueeze()) {
               Text("Add deadline")
             }
           }
@@ -205,14 +207,14 @@ fun TaskItemCard(
         .padding(16.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
-      IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
+      com.example.ui.theme.Hint("Toggle completion") { IconButton(onClick = onToggle, modifier = Modifier.size(48.dp).pressSqueeze()) {
         Icon(
           imageVector = if (task.isCompleted) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
           contentDescription = "Toggle completion",
           tint = if (task.isCompleted) EmeraldSuccess else MaterialTheme.colorScheme.outline,
           modifier = Modifier.size(24.dp)
         )
-      }
+      } }
 
       Spacer(modifier = Modifier.width(8.dp))
 
@@ -268,9 +270,9 @@ fun TaskItemCard(
         )
       }
 
-      IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+      com.example.ui.theme.Hint("Delete") { IconButton(onClick = onDelete, modifier = Modifier.size(48.dp).pressSqueeze()) {
         Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-      }
+      } }
     }
   }
 }
@@ -336,7 +338,7 @@ fun AddTaskDialog(
               ),
               modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 44.dp)
+                .heightIn(min = 44.dp).pressSqueeze()
             ) {
               Text(t, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
@@ -358,7 +360,7 @@ fun AddTaskDialog(
               contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp),
               modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 44.dp)
+                .heightIn(min = 44.dp).pressSqueeze()
             ) {
               Text(p, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
@@ -373,15 +375,15 @@ fun AddTaskDialog(
             onConfirm(title, selectedSubject, dueDate, type, priority)
           }
         },
-        shape = RoundedCornerShape(10.dp)
+        shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze()
       ) {
         Text("Save deadline")
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(onClick = onDismiss, modifier = Modifier.pressSqueeze()) {
         Text("Cancel")
       }
-    }
+    }, modifier = Modifier.entrance()
   )
 }

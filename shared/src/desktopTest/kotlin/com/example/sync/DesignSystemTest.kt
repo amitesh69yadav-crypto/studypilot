@@ -21,6 +21,40 @@ class DesignSystemTest {
   }
 
   @Test
+  fun motionDetailsFollowTheReel() {
+    // 01 and 02: arrive from 97% and squeeze to 97%, never from nothing.
+    assertEquals(0.97f, com.example.ui.theme.ENTRANCE_SCALE)
+    assertEquals(0.97f, com.example.ui.theme.PRESS_SCALE)
+    // 03: shake 0, -10, 10, -6, 6, -3, 0 over 360 ms.
+    assertEquals(listOf(0f, -10f, 10f, -6f, 6f, -3f, 0f), com.example.ui.theme.SHAKE_STEPS)
+    assertEquals(360, com.example.ui.theme.SHAKE_MILLIS)
+  }
+
+  @Test
+  fun rubberBandResistsMoreTheFurtherItGoes() {
+    val rb = { over: Float -> com.example.ui.theme.rubberBand(over, 100f) }
+    assertEquals(0f, rb(0f))
+    assertTrue(rb(10f) in 4f..10f, "follows at first")
+    assertTrue(rb(200f) - rb(100f) < rb(100f) - rb(0f), "resists more further out")
+    assertTrue(rb(1_000_000f) < 100f, "never past its dimension")
+    assertEquals(-rb(50f), rb(-50f), "the same both ways")
+  }
+
+  @Test
+  fun onlyTheFirstHintWaits() {
+    val t = com.example.ui.theme.HintTiming
+    t.open = 0
+    t.lastClosed = null
+    assertEquals(t.HINT_DELAY_MS, t.delayNow(), "first hint waits")
+    t.open = 1
+    assertEquals(0L, t.delayNow(), "another while one is open: at once")
+    t.open = 0
+    t.lastClosed = kotlin.time.TimeSource.Monotonic.markNow()
+    assertEquals(0L, t.delayNow(), "right after one closed: at once")
+    t.lastClosed = null
+  }
+
+  @Test
   fun nestedCornersAreConcentric() {
     fun r(outer: Int, inset: Int, height: Float? = null) =
       com.example.ui.theme.concentricRadius(outer.dp, inset.dp, height?.dp ?: androidx.compose.ui.unit.Dp.Unspecified).value

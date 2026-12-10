@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.entrance
 import com.example.platform.LocalPlatformActions
 import com.example.platform.PlatformBackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -163,7 +165,7 @@ fun WhatShouldIDoNowCard(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 modifier = Modifier
                   .weight(1f)
-                  .height(42.dp)
+                  .height(42.dp).pressSqueeze()
               ) {
                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(8.dp))
@@ -178,7 +180,7 @@ fun WhatShouldIDoNowCard(
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                   .weight(1f)
-                  .height(42.dp)
+                  .height(42.dp).pressSqueeze()
               ) {
                 Text("AI Tutor", fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1)
               }
@@ -192,7 +194,7 @@ fun WhatShouldIDoNowCard(
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                   .weight(1f)
-                  .height(42.dp)
+                  .height(42.dp).pressSqueeze()
               ) {
                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -216,9 +218,9 @@ fun WhatShouldIDoNowCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
               )
 
-              IconButton(
+              com.example.ui.theme.Hint("Alarm status") { IconButton(
                 onClick = { onToggleAlarm(next) },
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(28.dp).pressSqueeze()
               ) {
                 Icon(
                   imageVector = if (next.isAlarmEnabled) Icons.Default.AlarmOn else Icons.Default.AlarmOff,
@@ -226,7 +228,7 @@ fun WhatShouldIDoNowCard(
                   tint = if (next.isAlarmEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                   modifier = Modifier.size(18.dp)
                 )
-              }
+              } }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -262,7 +264,7 @@ fun WhatShouldIDoNowCard(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 modifier = Modifier
                   .weight(1f)
-                  .height(42.dp)
+                  .height(42.dp).pressSqueeze()
               ) {
                 Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(8.dp))
@@ -277,7 +279,7 @@ fun WhatShouldIDoNowCard(
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                   .weight(1f)
-                  .height(42.dp)
+                  .height(42.dp).pressSqueeze()
               ) {
                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -317,7 +319,7 @@ fun WhatShouldIDoNowCard(
               ),
               shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(12.dp, 16.dp)),
               contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-              modifier = Modifier.weight(1f).height(42.dp)
+              modifier = Modifier.weight(1f).height(42.dp).pressSqueeze()
             ) {
               Text("Plan schedule", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             }
@@ -429,7 +431,7 @@ fun ActiveAlarmAlertDialog(
           shape = RoundedCornerShape(12.dp),
           modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(48.dp).pressSqueeze()
         ) {
           Icon(Icons.Default.AlarmOff, contentDescription = null, modifier = Modifier.size(20.dp))
           Spacer(modifier = Modifier.width(8.dp))
@@ -445,7 +447,7 @@ fun ActiveAlarmAlertDialog(
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier
               .weight(1f)
-              .heightIn(min = 48.dp)
+              .heightIn(min = 48.dp).pressSqueeze()
           ) {
             Text("Snooze 5m", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
           }
@@ -459,7 +461,7 @@ fun ActiveAlarmAlertDialog(
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier
               .weight(1f)
-              .heightIn(min = 48.dp)
+              .heightIn(min = 48.dp).pressSqueeze()
           ) {
             Text("Start session", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
           }
@@ -468,7 +470,7 @@ fun ActiveAlarmAlertDialog(
     },
     dismissButton = null,
     containerColor = MaterialTheme.colorScheme.surface,
-    shape = RoundedCornerShape(16.dp)
+    shape = RoundedCornerShape(16.dp), modifier = Modifier.entrance()
   )
 }
 

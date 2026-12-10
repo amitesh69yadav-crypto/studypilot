@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.shake
+import com.example.ui.theme.entrance
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -302,7 +305,7 @@ fun CollegeTimetableView(
                 val planDates = if (previewMode == 0) monthDatesFor(anchorDate) else currentWeekDates
                 viewModel.planStudyAroundCollege(planDates)
               },
-              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)), modifier = Modifier.pressSqueeze()
             ) {
               Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(Modifier.width(6.dp))
@@ -325,7 +328,7 @@ fun CollegeTimetableView(
                   }
                 },
                 enabled = !pickingTimetables,
-                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)), modifier = Modifier.pressSqueeze(!pickingTimetables)
               ) {
                 Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -334,7 +337,7 @@ fun CollegeTimetableView(
             }
             OutlinedButton(
               onClick = { showPasteDialog = true },
-              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)), modifier = Modifier.pressSqueeze()
             ) {
               Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(Modifier.width(6.dp))
@@ -344,14 +347,14 @@ fun CollegeTimetableView(
               OutlinedButton(
                 onClick = { viewModel.importConnections() },
                 enabled = !conn.busy,
-                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)), modifier = Modifier.pressSqueeze(!conn.busy)
               ) {
                 Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(if (conn.busy) "Updating…" else "Sync apps", maxLines = 1)
               }
             } else {
-              OutlinedButton(onClick = onOpenConnections, shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))) {
+              OutlinedButton(onClick = onOpenConnections, shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)), modifier = Modifier.pressSqueeze()) {
                 Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Connect Canvas / Classroom", maxLines = 1)
@@ -419,7 +422,7 @@ fun CollegeTimetableView(
           }
         }
         if (pickedDay != null) {
-          TextButton(onClick = { pickedDay = null }) {
+          TextButton(onClick = { pickedDay = null }, modifier = Modifier.pressSqueeze()) {
             Text(if (previewMode == 0) "Whole month" else "Whole week", fontSize = 11.5.sp)
           }
         }
@@ -490,14 +493,14 @@ fun CollegeTimetableView(
             pastedTimetableText = ""
             showPasteDialog = false
           },
-          enabled = pastedTimetableText.isNotBlank()
+          enabled = pastedTimetableText.isNotBlank(), modifier = Modifier.pressSqueeze(pastedTimetableText.isNotBlank())
         ) {
           Text("Import")
         }
       },
       dismissButton = {
-        TextButton(onClick = { showPasteDialog = false }) { Text("Cancel") }
-      }
+        TextButton(onClick = { showPasteDialog = false }, modifier = Modifier.pressSqueeze()) { Text("Cancel") }
+      }, modifier = Modifier.entrance()
     )
   }
 }
@@ -530,15 +533,15 @@ private fun CollegeCalendarPreviewCard(
     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-          IconButton(onClick = onPrev, modifier = Modifier.size(32.dp)) {
+          com.example.ui.theme.Hint("Previous") { IconButton(onClick = onPrev, modifier = Modifier.size(32.dp).pressSqueeze()) {
             Icon(Icons.Default.ChevronLeft, contentDescription = "Previous")
-          }
+          } }
           Text(rangeLabel, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-          IconButton(onClick = onNext, modifier = Modifier.size(32.dp)) {
+          com.example.ui.theme.Hint("Next") { IconButton(onClick = onNext, modifier = Modifier.size(32.dp).pressSqueeze()) {
             Icon(Icons.Default.ChevronRight, contentDescription = "Next")
-          }
+          } }
           if ((previewMode == 0 && anchorDate.take(7) != today.take(7)) || (previewMode == 1 && today !in weekDays)) {
-            TextButton(onClick = onToday) { Text("Today", fontSize = 11.5.sp) }
+            TextButton(onClick = onToday, modifier = Modifier.pressSqueeze()) { Text("Today", fontSize = 11.5.sp) }
           }
         }
         SingleChoiceSegmentedButtonRow {
@@ -751,10 +754,10 @@ private fun CollegeEntryCard(
             modifier = Modifier.padding(top = 2.dp)
           )
           Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { onChoose(entry.subjectName) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+            TextButton(onClick = { onChoose(entry.subjectName) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.pressSqueeze()) {
               Text("Keep only under ${entry.subjectName.substringBefore(" - ")}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            TextButton(onClick = { onChoose("BOTH") }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+            TextButton(onClick = { onChoose("BOTH") }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.pressSqueeze()) {
               Text("Keep both", fontSize = 12.sp)
             }
           }
@@ -816,7 +819,7 @@ fun DashboardCollegeCard(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
           )
         }
-        TextButton(onClick = if (upcoming.isEmpty()) onOpenConnections else onOpenCollegeTimetable) {
+        TextButton(onClick = if (upcoming.isEmpty()) onOpenConnections else onOpenCollegeTimetable, modifier = Modifier.pressSqueeze()) {
           Text(if (upcoming.isEmpty()) "Connect" else "Open", fontSize = 12.sp)
         }
       }
@@ -877,6 +880,8 @@ private fun TimetableLinkBox(feeds: List<String>, busy: Boolean, onAdd: (String)
   var link by remember { mutableStateOf("") }
   // Inside the College card (radius 16, padding 16); the box's own content sits 12dp in.
   val boxRadius = com.example.ui.theme.concentricRadius(16.dp, 16.dp)
+  val linkShake = com.example.ui.theme.rememberShake()
+  val linkScope = rememberCoroutineScope()
   Surface(
     shape = RoundedCornerShape(boxRadius),
     color = if (feeds.isEmpty()) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -907,7 +912,7 @@ private fun TimetableLinkBox(feeds: List<String>, busy: Boolean, onAdd: (String)
             modifier = Modifier.weight(1f),
             maxLines = 1
           )
-          TextButton(onClick = { onRemove(url) }) { Text("Remove") }
+          TextButton(onClick = { onRemove(url) }, modifier = Modifier.pressSqueeze()) { Text("Remove") }
         }
       }
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -916,12 +921,14 @@ private fun TimetableLinkBox(feeds: List<String>, busy: Boolean, onAdd: (String)
           onValueChange = { link = it.trim() },
           singleLine = true,
           placeholder = { Text(if (feeds.isEmpty()) "https://…/timetable.ics or webcal://…" else "Another calendar link") },
-          modifier = Modifier.weight(1f)
+          modifier = Modifier.weight(1f).shake(linkShake)
         )
+        val validLink = Regex("(?i)^(https?|webcals?)://\\S+$").matches(link)
         Button(
-          onClick = { onAdd(link); link = "" },
-          enabled = !busy && Regex("(?i)^(https?|webcals?)://\\S+$").matches(link),
-          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(boxRadius, 10.dp))
+          // Something that isn't a link shakes the field instead of leaving the button dead.
+          onClick = { if (validLink) { onAdd(link); link = "" } else linkScope.launch { linkShake.play() } },
+          enabled = !busy && link.isNotBlank(),
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(boxRadius, 10.dp)), modifier = Modifier.pressSqueeze(!busy && link.isNotBlank())
         ) { Text(if (busy) "Importing…" else "Add") }
       }
     }

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,7 +91,7 @@ fun ConnectionsCard(viewModel: StudyPilotViewModel) {
           )
         }
         if (c.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        else if (c.hasAny) TextButton(onClick = { viewModel.importConnections() }) { Text("Import now") }
+        else if (c.hasAny) TextButton(onClick = { viewModel.importConnections() }, modifier = Modifier.pressSqueeze()) { Text("Import now") }
       }
 
       // Calendar feeds
@@ -98,7 +99,7 @@ fun ConnectionsCard(viewModel: StudyPilotViewModel) {
       c.calendarFeeds.forEach { url ->
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(url, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-          IconButton(onClick = { viewModel.removeCalendarFeed(url) }) { Icon(Icons.Default.Close, contentDescription = "Remove feed", modifier = Modifier.size(18.dp)) }
+          com.example.ui.theme.Hint("Remove feed") { IconButton(onClick = { viewModel.removeCalendarFeed(url) }, modifier = Modifier.pressSqueeze()) { Icon(Icons.Default.Close, contentDescription = "Remove feed", modifier = Modifier.size(18.dp)) } }
         }
       }
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -107,7 +108,7 @@ fun ConnectionsCard(viewModel: StudyPilotViewModel) {
           placeholder = { Text("https://… .ics or webcal://…") },
           modifier = Modifier.weight(1f)
         )
-        Button(onClick = { viewModel.addCalendarFeed(feed); feed = "" }, enabled = feed.isNotBlank() && !c.busy) { Text("Add") }
+        Button(onClick = { viewModel.addCalendarFeed(feed); feed = "" }, enabled = feed.isNotBlank() && !c.busy, modifier = Modifier.pressSqueeze(feed.isNotBlank() && !c.busy)) { Text("Add") }
       }
 
       HorizontalDivider()
@@ -181,8 +182,8 @@ private fun LmsRow(
           maxLines = 1, overflow = TextOverflow.Ellipsis
         )
       }
-      if (connected) TextButton(onClick = onDisconnect) { Text("Disconnect") }
-      else OutlinedButton(onClick = onOpen) { Text(if (open) "Cancel" else "Connect") }
+      if (connected) TextButton(onClick = onDisconnect, modifier = Modifier.pressSqueeze()) { Text("Disconnect") }
+      else OutlinedButton(onClick = onOpen, modifier = Modifier.pressSqueeze()) { Text(if (open) "Cancel" else "Connect") }
     }
     if (open && !connected) {
       Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -191,7 +192,7 @@ private fun LmsRow(
         value = token, onValueChange = { token = it }, singleLine = true, label = { Text("Token") },
         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
       )
-      Button(onClick = { onSave(url, token); token = "" }, enabled = url.isNotBlank() && token.isNotBlank()) { Text("Connect and import") }
+      Button(onClick = { onSave(url, token); token = "" }, enabled = url.isNotBlank() && token.isNotBlank(), modifier = Modifier.pressSqueeze(url.isNotBlank() && token.isNotBlank())) { Text("Connect and import") }
       Spacer(Modifier.height(2.dp))
     }
   }

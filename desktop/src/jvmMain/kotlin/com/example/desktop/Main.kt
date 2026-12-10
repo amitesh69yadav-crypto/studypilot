@@ -111,9 +111,12 @@ fun main() {
         LocalIsDesktop provides true
       ) {
         StudyPilotTheme(darkTheme = dark, style = AppStyle.Glass, fonts = desktopFonts(), accessibility = rememberWindowsAccessibility()) {
-          Box(Modifier.fillMaxSize()) {
-            MeshBackground(backdrop)
-            StudyPilotApp(viewModel = viewModel)
+          // Hover hints are drawn over the whole window.
+          com.example.ui.theme.HintLayer {
+            Box(Modifier.fillMaxSize()) {
+              MeshBackground(backdrop)
+              StudyPilotApp(viewModel = viewModel)
+            }
           }
         }
       }

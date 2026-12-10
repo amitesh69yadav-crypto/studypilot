@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.entrance
 import com.example.platform.parseHexColor
 import com.example.platform.LocalPlatformActions
 import com.example.platform.PlatformBackHandler
@@ -254,7 +256,7 @@ fun AiTutorScreen(
             if (selectedTab == TutorTab.CHAT) {
               IconButton(
                 onClick = { isHeaderExpanded = !isHeaderExpanded },
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(36.dp).pressSqueeze()
               ) {
                 Icon(
                   imageVector = if (isHeaderExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -265,12 +267,12 @@ fun AiTutorScreen(
               }
             }
 
-            IconButton(
+            com.example.ui.theme.Hint("New Chat Session") { IconButton(
               onClick = {
                 viewModel.startNewTutorChat()
                 selectedTab = TutorTab.CHAT
               },
-              modifier = Modifier.size(36.dp)
+              modifier = Modifier.size(36.dp).pressSqueeze()
             ) {
               Icon(
                 imageVector = Icons.Default.Add,
@@ -278,11 +280,11 @@ fun AiTutorScreen(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp)
               )
-            }
+            } }
 
-            IconButton(
+            com.example.ui.theme.Hint("Tutor Persona") { IconButton(
               onClick = { showSystemInstructionDialog = true },
-              modifier = Modifier.size(36.dp)
+              modifier = Modifier.size(36.dp).pressSqueeze()
             ) {
               Icon(
                 imageVector = Icons.Default.Tune,
@@ -290,7 +292,7 @@ fun AiTutorScreen(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
               )
-            }
+            } }
           }
         }
   }
@@ -416,7 +418,7 @@ fun AiTutorScreen(
                 contentColor = if (isProf) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
               ),
               contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-              modifier = Modifier.heightIn(min = 44.dp)
+              modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
             ) {
               Text("Professor", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
@@ -429,7 +431,7 @@ fun AiTutorScreen(
                 contentColor = if (isRes) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
               ),
               contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-              modifier = Modifier.heightIn(min = 44.dp)
+              modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
             ) {
               Text("Researcher", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
@@ -442,7 +444,7 @@ fun AiTutorScreen(
                 contentColor = if (isCoder) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
               ),
               contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-              modifier = Modifier.heightIn(min = 44.dp)
+              modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
             ) {
               Text("Coder", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
@@ -462,16 +464,16 @@ fun AiTutorScreen(
           onClick = {
             viewModel.updateSystemInstruction(editedInstruction)
             showSystemInstructionDialog = false
-          }
+          }, modifier = Modifier.pressSqueeze()
         ) {
           Text("Save style")
         }
       },
       dismissButton = {
-        TextButton(onClick = { showSystemInstructionDialog = false }) {
+        TextButton(onClick = { showSystemInstructionDialog = false }, modifier = Modifier.pressSqueeze()) {
           Text("Cancel")
         }
-      }
+      }, modifier = Modifier.entrance()
     )
   }
 
@@ -489,16 +491,16 @@ fun AiTutorScreen(
             viewModel.clearAllTutorHistory()
             showClearHistoryDialog = false
           },
-          colors = ButtonDefaults.buttonColors(containerColor = RoseError)
+          colors = ButtonDefaults.buttonColors(containerColor = RoseError), modifier = Modifier.pressSqueeze()
         ) {
           Text("Clear all")
         }
       },
       dismissButton = {
-        TextButton(onClick = { showClearHistoryDialog = false }) {
+        TextButton(onClick = { showClearHistoryDialog = false }, modifier = Modifier.pressSqueeze()) {
           Text("Cancel")
         }
-      }
+      }, modifier = Modifier.entrance()
     )
   }
 }
@@ -589,7 +591,7 @@ private fun ChatTabContent(
 
           TextButton(
             onClick = { viewModel.selectTutorSubject(null) },
-            modifier = Modifier.heightIn(min = 44.dp)
+            modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
           ) {
             Text("Reset", fontSize = 11.sp, color = subColor, maxLines = 1, softWrap = false)
           }
@@ -853,7 +855,7 @@ private fun ChatTabContent(
 
           Spacer(modifier = Modifier.width(8.dp))
 
-          IconButton(
+          com.example.ui.theme.Hint("Send") { IconButton(
             onClick = {
               if (inputText.isNotBlank() && !isChatLoading) {
                 viewModel.sendChatMessage(inputText)
@@ -861,10 +863,10 @@ private fun ChatTabContent(
               }
             },
             enabled = inputText.isNotBlank() && !isChatLoading,
-            modifier = Modifier
+            modifier = (Modifier
               .size(44.dp)
               .clip(CircleShape)
-              .background(if (inputText.isNotBlank() && !isChatLoading) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+              .background(if (inputText.isNotBlank() && !isChatLoading) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)).pressSqueeze(inputText.isNotBlank() && !isChatLoading)
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.Send,
@@ -872,7 +874,7 @@ private fun ChatTabContent(
               tint = if (inputText.isNotBlank() && !isChatLoading) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
               modifier = Modifier.size(20.dp)
             )
-          }
+          } }
         }
       }
     }
@@ -918,9 +920,9 @@ private fun HistoryTabContent(
       },
       trailingIcon = {
         if (searchQuery.isNotEmpty()) {
-          IconButton(onClick = { searchQuery = "" }) {
+          com.example.ui.theme.Hint("Clear") { IconButton(onClick = { searchQuery = "" }, modifier = Modifier.pressSqueeze()) {
             Icon(Icons.Default.Clear, contentDescription = "Clear", modifier = Modifier.size(16.dp))
-          }
+          } }
         }
       },
       modifier = Modifier.fillMaxWidth(),
@@ -951,7 +953,7 @@ private fun HistoryTabContent(
       )
 
       if (tutorSessions.isNotEmpty()) {
-        TextButton(onClick = onClearAllHistory, modifier = Modifier.heightIn(min = 44.dp)) {
+        TextButton(onClick = onClearAllHistory, modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()) {
           Text("Clear all", fontSize = 12.sp, color = RoseError, maxLines = 1, softWrap = false)
         }
       }
@@ -1004,7 +1006,7 @@ private fun HistoryTabContent(
 
           Button(
             onClick = onStartNewChat,
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(12.dp), modifier = Modifier.pressSqueeze()
           ) {
             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -1158,30 +1160,30 @@ private fun TutorSessionHistoryCard(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-          IconButton(onClick = onCopy, modifier = Modifier.size(44.dp)) {
+          com.example.ui.theme.Hint("Copy Snippet") { IconButton(onClick = onCopy, modifier = Modifier.size(44.dp).pressSqueeze()) {
             Icon(
               imageVector = Icons.Default.ContentCopy,
               contentDescription = "Copy Snippet",
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(16.dp)
             )
-          }
+          } }
 
-          IconButton(onClick = onDelete, modifier = Modifier.size(44.dp)) {
+          com.example.ui.theme.Hint("Delete Session") { IconButton(onClick = onDelete, modifier = Modifier.size(44.dp).pressSqueeze()) {
             Icon(
               imageVector = Icons.Default.Delete,
               contentDescription = "Delete Session",
               tint = MaterialTheme.colorScheme.error,
               modifier = Modifier.size(16.dp)
             )
-          }
+          } }
 
           Spacer(modifier = Modifier.width(4.dp))
 
           Button(
             onClick = onClick,
             shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(14.dp, 16.dp)),
-            modifier = Modifier.heightIn(min = 40.dp),
+            modifier = Modifier.heightIn(min = 40.dp).pressSqueeze(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)
           ) {
             Text("Open chat", fontSize = 11.sp, maxLines = 1, softWrap = false)

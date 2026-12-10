@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.entrance
 import androidx.compose.material.icons.filled.PlayArrow
 import com.example.platform.LocalDeviceSyncCard
 import androidx.compose.ui.platform.testTag
@@ -220,7 +222,7 @@ fun SettingsScreen(
               modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .testTag("settings_sign_in_button")
+                .testTag("settings_sign_in_button").pressSqueeze()
             ) {
               Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(8.dp))
@@ -287,7 +289,7 @@ fun SettingsScreen(
                 ),
                 modifier = Modifier
                   .weight(1f)
-                  .heightIn(min = 44.dp)
+                  .heightIn(min = 44.dp).pressSqueeze()
               ) {
                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(8.dp))
@@ -303,7 +305,7 @@ fun SettingsScreen(
                 ),
                 modifier = Modifier
                   .weight(1f)
-                  .heightIn(min = 44.dp)
+                  .heightIn(min = 44.dp).pressSqueeze()
               ) {
                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(8.dp))
@@ -326,7 +328,7 @@ fun SettingsScreen(
                 ),
                 modifier = Modifier
                   .weight(1f)
-                  .heightIn(min = 44.dp)
+                  .heightIn(min = 44.dp).pressSqueeze()
               ) {
                 Icon(Icons.Default.Devices, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -342,7 +344,7 @@ fun SettingsScreen(
                 ),
                 modifier = Modifier
                   .weight(1f)
-                  .heightIn(min = 44.dp)
+                  .heightIn(min = 44.dp).pressSqueeze()
               ) {
                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(modifier = Modifier.width(8.dp))
@@ -662,16 +664,16 @@ fun SettingsScreen(
                           onClick = { viewModel.switchAccount(account) },
                           shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
                           contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                          modifier = Modifier.heightIn(min = 44.dp)
+                          modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
                         ) {
                           Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(14.dp))
                           Spacer(modifier = Modifier.width(4.dp))
                           Text("Switch", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                       }
-                      IconButton(
+                      com.example.ui.theme.Hint("Delete Profile") { IconButton(
                         onClick = { accountToDelete = account },
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(48.dp).pressSqueeze()
                       ) {
                         Icon(
                           Icons.Default.Delete,
@@ -679,7 +681,7 @@ fun SettingsScreen(
                           tint = MaterialTheme.colorScheme.onSurfaceVariant,
                           modifier = Modifier.size(18.dp)
                         )
-                      }
+                      } }
                     }
                   }
                 }
@@ -694,7 +696,7 @@ fun SettingsScreen(
             shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
             modifier = Modifier
               .fillMaxWidth()
-              .heightIn(min = 48.dp)
+              .heightIn(min = 48.dp).pressSqueeze()
           ) {
             Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -744,7 +746,7 @@ fun SettingsScreen(
             Button(
               onClick = { showAddSubjectDialog = true },
               shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 20.dp)),
-              modifier = Modifier.heightIn(min = 44.dp)
+              modifier = Modifier.heightIn(min = 44.dp).pressSqueeze()
             ) {
               Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(4.dp))
@@ -789,9 +791,9 @@ fun SettingsScreen(
                 )
               }
 
-              IconButton(onClick = { viewModel.deleteSubject(sub) }, modifier = Modifier.size(48.dp)) {
+              com.example.ui.theme.Hint("Delete") { IconButton(onClick = { viewModel.deleteSubject(sub) }, modifier = Modifier.size(48.dp).pressSqueeze()) {
                 Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-              }
+              } }
             }
           }
         }
@@ -828,7 +830,7 @@ fun SettingsScreen(
             shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 20.dp)),
             modifier = Modifier
               .fillMaxWidth()
-              .height(44.dp)
+              .height(44.dp).pressSqueeze()
           ) {
             Text("Load sample data", fontWeight = FontWeight.SemiBold)
           }
@@ -841,7 +843,7 @@ fun SettingsScreen(
             border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
             modifier = Modifier
               .fillMaxWidth()
-              .height(44.dp)
+              .height(44.dp).pressSqueeze()
           ) {
             Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
             Spacer(modifier = Modifier.width(8.dp))
@@ -912,16 +914,16 @@ fun SettingsScreen(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary
           ),
-          shape = RoundedCornerShape(10.dp)
+          shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze()
         ) {
           Text("Save profile")
         }
       },
       dismissButton = {
-        TextButton(onClick = { showEditProfileDialog = false }) {
+        TextButton(onClick = { showEditProfileDialog = false }, modifier = Modifier.pressSqueeze()) {
           Text("Cancel")
         }
-      }
+      }, modifier = Modifier.entrance()
     )
   }
 
@@ -939,16 +941,16 @@ fun SettingsScreen(
             viewModel.deleteUser(currentUser.id)
           },
           colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-          shape = RoundedCornerShape(10.dp)
+          shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze()
         ) {
           Text("Delete account", color = MaterialTheme.colorScheme.onError, fontWeight = FontWeight.Bold)
         }
       },
       dismissButton = {
-        TextButton(onClick = { showDeleteCurrentAccountDialog = false }) {
+        TextButton(onClick = { showDeleteCurrentAccountDialog = false }, modifier = Modifier.pressSqueeze()) {
           Text("Cancel")
         }
-      }
+      }, modifier = Modifier.entrance()
     )
   }
 
@@ -967,16 +969,16 @@ fun SettingsScreen(
             viewModel.deleteUser(id)
           },
           colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-          shape = RoundedCornerShape(10.dp)
+          shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze()
         ) {
           Text("Delete profile", color = MaterialTheme.colorScheme.onError, fontWeight = FontWeight.Bold)
         }
       },
       dismissButton = {
-        TextButton(onClick = { accountToDelete = null }) {
+        TextButton(onClick = { accountToDelete = null }, modifier = Modifier.pressSqueeze()) {
           Text("Cancel")
         }
-      }
+      }, modifier = Modifier.entrance()
     )
   }
 
@@ -995,16 +997,16 @@ fun SettingsScreen(
             showDeleteSampleDataDialog = false
           },
           colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-          shape = RoundedCornerShape(10.dp)
+          shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze()
         ) {
           Text("Delete permanently", color = MaterialTheme.colorScheme.onError, fontWeight = FontWeight.Bold)
         }
       },
       dismissButton = {
-        TextButton(onClick = { showDeleteSampleDataDialog = false }) {
+        TextButton(onClick = { showDeleteSampleDataDialog = false }, modifier = Modifier.pressSqueeze()) {
           Text("Cancel")
         }
-      }
+      }, modifier = Modifier.entrance()
     )
   }
 }
@@ -1047,15 +1049,15 @@ fun AddSubjectDialog(
             onConfirm(name, code)
           }
         },
-        shape = RoundedCornerShape(10.dp)
+        shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze()
       ) {
         Text("Add subject")
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(onClick = onDismiss, modifier = Modifier.pressSqueeze()) {
         Text("Cancel")
       }
-    }
+    }, modifier = Modifier.entrance()
   )
 }

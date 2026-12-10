@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.entrance
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.widthIn
 import com.example.platform.LocalPlatformActions
@@ -198,7 +200,7 @@ fun TopicsScreen(
                     viewModel = viewModel,
                     presetSubject = if (openGroup.id == SubjectGroup.GENERAL_ID) "General" else openGroup.name
                   )
-                  OutlinedButton(onClick = { showAddDialog = true }, shape = RoundedCornerShape(12.dp)) { Text("Add topic") }
+                  OutlinedButton(onClick = { showAddDialog = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.pressSqueeze()) { Text("Add topic") }
                 }
               }
             )
@@ -229,9 +231,9 @@ fun TopicsScreen(
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
               if (searchQuery.isNotBlank()) {
-                IconButton(onClick = { searchQuery = "" }) {
+                com.example.ui.theme.Hint("Clear") { IconButton(onClick = { searchQuery = "" }, modifier = Modifier.pressSqueeze()) {
                   Icon(Icons.Default.Clear, contentDescription = "Clear")
-                }
+                } }
               }
             },
             placeholder = { Text("Search topics, keywords, notes...") },
@@ -278,7 +280,7 @@ fun TopicsScreen(
               title = "No topics found",
               description = "Add what you studied after each lecture.",
               actionButton = {
-                Button(onClick = { showAddDialog = true }, shape = RoundedCornerShape(12.dp)) {
+                Button(onClick = { showAddDialog = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.pressSqueeze()) {
                   Text("Add topic")
                 }
               }
@@ -330,12 +332,12 @@ fun TopicsScreen(
               containerColor = MaterialTheme.colorScheme.error,
               contentColor = MaterialTheme.colorScheme.onError
             ),
-            shape = RoundedCornerShape(10.dp)
+            shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze()
           ) { Text("Delete") }
         },
         dismissButton = {
-          TextButton(onClick = { pendingDeleteSubject = null }) { Text("Cancel") }
-        }
+          TextButton(onClick = { pendingDeleteSubject = null }, modifier = Modifier.pressSqueeze()) { Text("Cancel") }
+        }, modifier = Modifier.entrance()
       )
     }
   }
@@ -422,9 +424,9 @@ fun TopicCard(
 
           Row(verticalAlignment = Alignment.CenterVertically) {
             MasteryBadge(level = topic.masteryLevel)
-            IconButton(onClick = onDelete, modifier = Modifier.size(44.dp)) {
+            com.example.ui.theme.Hint("Delete") { IconButton(onClick = onDelete, modifier = Modifier.size(44.dp).pressSqueeze()) {
               Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            }
+            } }
           }
         }
 
@@ -641,7 +643,7 @@ fun AddTopicDialog(
                       }
                     }
                   },
-                  shape = RoundedCornerShape(10.dp)
+                  shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze(!readingUpload)
                 ) {
                   if (readingUpload) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
@@ -688,16 +690,16 @@ fun AddTopicDialog(
             onConfirm(subId, subName, title, notes, type, fileName, generateQuestionsImmediate)
           }
         },
-        shape = RoundedCornerShape(10.dp)
+        shape = RoundedCornerShape(10.dp), modifier = Modifier.pressSqueeze()
       ) {
         Text("Save")
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(onClick = onDismiss, modifier = Modifier.pressSqueeze()) {
         Text("Cancel")
       }
-    }
+    }, modifier = Modifier.entrance()
   )
 }
 
@@ -834,7 +836,7 @@ fun TopicDetailDialog(
             onClick = onSummarizeAi,
             enabled = !isAiLoading,
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().pressSqueeze(!isAiLoading)
           ) {
             if (isAiLoading) {
               CircularProgressIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary)
@@ -853,7 +855,7 @@ fun TopicDetailDialog(
           OutlinedButton(
             onClick = onAskTutor,
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().pressSqueeze()
           ) {
             Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -874,7 +876,7 @@ fun TopicDetailDialog(
                 onClick = { onUpdateMastery("MASTERED") },
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp).pressSqueeze()
               ) {
                 Text("Understood", fontSize = 11.sp, color = EmeraldSuccess, maxLines = 1, softWrap = false)
               }
@@ -882,7 +884,7 @@ fun TopicDetailDialog(
                 onClick = { onUpdateMastery("STRUGGLING") },
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp).pressSqueeze()
               ) {
                 Text("Needs review", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
               }
@@ -892,10 +894,10 @@ fun TopicDetailDialog(
       }
     },
     confirmButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(onClick = onDismiss, modifier = Modifier.pressSqueeze()) {
         Text("Done")
       }
-    }
+    }, modifier = Modifier.entrance()
   )
 }
 

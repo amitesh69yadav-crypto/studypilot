@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -203,146 +204,183 @@ fun DesktopTimetable(viewModel: StudyPilotViewModel, showAddDialogOnInit: Boolea
   Column(Modifier.fillMaxSize().padding(horizontal = hPad), verticalArrangement = Arrangement.spacedBy(vGap)) {
     if (narrow) compactToolbar() else if (!com.example.ui.HeaderControls { toolbar() }) toolbar()
 
-    when (mode) {
-      TimetableMode.Week -> {
-        val weekHScroll = rememberScrollState()
-        val scrollScope = rememberCoroutineScope()
-        val dayColW = if (compact) 82.dp else 94.dp
-        Column(
-          Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .padding(bottom = if (compact) 4.dp else 12.dp)
-            .glass(RoundedCornerShape(if (compact) 18.dp else 26.dp), glass)
-        ) {
+// A tab further along slides in from the right, one before it from the left.
+    com.example.ui.theme.SlideSwitch(mode, { a, b -> b.ordinal > a.ordinal }, Modifier.weight(1f).fillMaxWidth()) { shownMode ->
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(vGap)) {
+  when (shownMode) {
+        TimetableMode.Week -> {
+          val weekHScroll = rememberScrollState()
+          val scrollScope = rememberCoroutineScope()
+          val dayColW = if (compact) 82.dp else 94.dp
           Column(
             Modifier
               .weight(1f)
               .fillMaxWidth()
-              .then(if (narrow) Modifier.horizontalScroll(weekHScroll) else Modifier)
+              .padding(bottom = if (compact) 4.dp else 12.dp)
+              .glass(RoundedCornerShape(if (compact) 18.dp else 26.dp), glass)
           ) {
-            Column(if (narrow) Modifier.width(58.dp + dayColW * 7).fillMaxHeight() else Modifier.fillMaxSize()) {
-              WeekGridHeader(visibleSessions, week, glass)
-              HorizontalDivider(color = glass.insetRim)
-              WeekGrid(
-                sessions = visibleSessions,
-                week = week,
-                glass = glass,
-                onMove = { block, toDate, s, e ->
-                  val moved = retimed(block, s, e)
-                  val updated = if (repeats(block.session)) {
-                    val days = com.example.data.schedule.ScheduleLogic.parseRecurringDays(block.session.recurringDays)
-                    if (days.size == 1 && toDate != block.session.date) {
-                      val usDay = runCatching {
-                        java.text.SimpleDateFormat("EEE", java.util.Locale.US)
-                          .format(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(toDate)!!)
-                      }.getOrNull()
-                      if (usDay != null) moved.copy(recurringDays = usDay) else moved
-                    } else moved
-                  } else moved.copy(date = toDate)
-                  save(updated)
-                },
-                onOpen = { dialog = SessionDialog.Edit(it.session) },
-                onAdd = { date, minute -> dialog = SessionDialog.New(date, minute) },
-                modifier = Modifier.weight(1f).padding(top = 4.dp)
-              )
-            }
-          }
-          if (narrow && weekHScroll.maxValue > 0) {
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Column(
+              Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .then(if (narrow) Modifier.horizontalScroll(weekHScroll) else Modifier)
             ) {
-              Icon(
-                Icons.Default.ChevronLeft,
-                contentDescription = "Scroll earlier days",
-                tint = glass.text,
-                modifier = Modifier.size(20.dp).clip(CircleShape).clickable {
-                  scrollScope.launch { weekHScroll.animateScrollTo((weekHScroll.value - 180).coerceAtLeast(0)) }
-                }
-              )
-              androidx.compose.foundation.layout.BoxWithConstraints(
-                Modifier.weight(1f).height(14.dp),
-                contentAlignment = Alignment.CenterStart
-              ) {
-                val trackW = this.maxWidth
-                val maxScroll = weekHScroll.maxValue.toFloat().coerceAtLeast(1f)
-                val thumbFraction = (trackW.value / (trackW.value + maxScroll)).coerceIn(0.22f, 0.85f)
-                val thumbW = trackW * thumbFraction
-                val travelW = (trackW - thumbW).coerceAtLeast(1.dp)
-                val offsetX = travelW * (weekHScroll.value / maxScroll)
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(glass.text.copy(alpha = 0.12f)))
-                Box(
-                  Modifier
-                    .padding(start = offsetX)
-                    .width(thumbW)
-                    .height(8.dp)
-                    .clip(CircleShape)
-                    .background(glass.text.copy(alpha = 0.45f))
-                    .draggable(
-                      orientation = Orientation.Horizontal,
-                      state = rememberDraggableState { delta ->
-                        val ratio = maxScroll / travelW.value.coerceAtLeast(1f)
-                        scrollScope.launch { weekHScroll.scrollBy(delta * ratio) }
-                      }
-                    )
+              Column(if (narrow) Modifier.width(58.dp + dayColW * 7).fillMaxHeight() else Modifier.fillMaxSize()) {
+                WeekGridHeader(visibleSessions, week, glass)
+                HorizontalDivider(color = glass.insetRim)
+                WeekGrid(
+                  sessions = visibleSessions,
+                  week = week,
+                  glass = glass,
+                  onMove = { block, toDate, s, e ->
+                    val moved = retimed(block, s, e)
+                    val updated = if (repeats(block.session)) {
+                      val days = com.example.data.schedule.ScheduleLogic.parseRecurringDays(block.session.recurringDays)
+                      if (days.size == 1 && toDate != block.session.date) {
+                        val usDay = runCatching {
+                          java.text.SimpleDateFormat("EEE", java.util.Locale.US)
+                            .format(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(toDate)!!)
+                        }.getOrNull()
+                        if (usDay != null) moved.copy(recurringDays = usDay) else moved
+                      } else moved
+                    } else moved.copy(date = toDate)
+                    save(updated)
+                  },
+                  onOpen = { dialog = SessionDialog.Edit(it.session) },
+                  onAdd = { date, minute -> dialog = SessionDialog.New(date, minute) },
+                  modifier = Modifier.weight(1f).padding(top = 4.dp)
                 )
               }
-              Icon(
-                Icons.Default.ChevronRight,
-                contentDescription = "Scroll later days",
-                tint = glass.text,
-                modifier = Modifier.size(20.dp).clip(CircleShape).clickable {
-                  scrollScope.launch { weekHScroll.animateScrollTo((weekHScroll.value + 180).coerceAtMost(weekHScroll.maxValue)) }
+            }
+            if (narrow && weekHScroll.maxValue > 0) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                Icon(
+                  Icons.Default.ChevronLeft,
+                  contentDescription = "Scroll earlier days",
+                  tint = glass.text,
+                  modifier = Modifier.size(20.dp).clip(CircleShape).clickable {
+                    scrollScope.launch { weekHScroll.animateScrollTo((weekHScroll.value - 180).coerceAtLeast(0)) }
+                  }
+                )
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                  Modifier.weight(1f).height(14.dp),
+                  contentAlignment = Alignment.CenterStart
+                ) {
+                  val trackW = this.maxWidth
+                  val maxScroll = weekHScroll.maxValue.toFloat().coerceAtLeast(1f)
+                  val thumbFraction = (trackW.value / (trackW.value + maxScroll)).coerceIn(0.22f, 0.85f)
+                  val thumbW = trackW * thumbFraction
+                  val travelW = (trackW - thumbW).coerceAtLeast(1.dp)
+                  val travelPx = with(androidx.compose.ui.platform.LocalDensity.current) { travelW.toPx() }.coerceAtLeast(1f)
+                  val ratio = maxScroll / travelPx
+                  // Past either end the thumb stretches with growing resistance, then springs back when let go.
+                  val stretch = remember { androidx.compose.animation.core.Animatable(0f) }
+                  var over by remember { mutableStateOf(0f) }
+                  val fling = androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior()
+                  Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(glass.text.copy(alpha = 0.12f)))
+                  Box(
+                    Modifier
+                      // Moved by placement, not padding: dragging it doesn't re-lay out the row each frame.
+                      .offset { androidx.compose.ui.unit.IntOffset((travelPx * (weekHScroll.value / maxScroll) + stretch.value).toInt(), 0) }
+                      .width(thumbW)
+                      .height(8.dp)
+                      .clip(CircleShape)
+                      .background(glass.text.copy(alpha = 0.45f))
+                      .draggable(
+                        orientation = Orientation.Horizontal,
+                        state = rememberDraggableState { delta ->
+                          if (over != 0f) {
+                            val next = over + delta
+                            if (next * over <= 0f) {
+                              // Back inside: carry on scrolling with what's left.
+                              over = 0f
+                              scrollScope.launch { stretch.snapTo(0f); weekHScroll.scrollBy(next * ratio) }
+                            } else {
+                              over = next
+                              scrollScope.launch { stretch.snapTo(com.example.ui.theme.rubberBand(over, travelPx / 4)) }
+                            }
+                          } else {
+                            val wanted = weekHScroll.value + delta * ratio
+                            val leftover = wanted - wanted.coerceIn(0f, maxScroll)
+                            scrollScope.launch { weekHScroll.scrollBy(delta * ratio) }
+                            if (leftover != 0f) over = leftover / ratio
+                          }
+                        },
+                        onDragStopped = { velocity ->
+                          if (over != 0f) {
+                            over = 0f
+                            stretch.animateTo(0f, com.example.ui.theme.releaseSpring(), initialVelocity = velocity)
+                          } else {
+                            // A flick keeps going at the speed it was let go, then slows down naturally.
+                            weekHScroll.scroll { with(fling) { performFling(velocity * ratio) } }
+                          }
+                        }
+                      )
+                  )
                 }
-              )
+                Icon(
+                  Icons.Default.ChevronRight,
+                  contentDescription = "Scroll later days",
+                  tint = glass.text,
+                  modifier = Modifier.size(20.dp).clip(CircleShape).clickable {
+                    scrollScope.launch { weekHScroll.animateScrollTo((weekHScroll.value + 180).coerceAtMost(weekHScroll.maxValue)) }
+                  }
+                )
+              }
             }
           }
         }
-      }
-      TimetableMode.Day -> Column(
-        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-      ) {
-        val dayHolidays = remember(visibleSessions, selected) { holidaysOn(visibleSessions, selected) }
-        if (dayHolidays.isNotEmpty()) {
-          Text(
-            "Holiday today: ${dayHolidays.joinToString(", ") { it.topic }}",
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = androidx.compose.ui.graphics.Color(0xFFD97706),
-            modifier = Modifier
-              .fillMaxWidth()
-              .glass(RoundedCornerShape(16.dp), glass)
-              .padding(horizontal = 16.dp, vertical = 10.dp)
-          )
-        }
-        WeekOrbitStrip(visibleSessions, week, selected, glass, onSelect = { selected = it })
-        if (narrow) {
-          OrbitCard(viewModel, selected, Modifier.fillMaxWidth())
-          DayAgenda(viewModel, visibleSessions, selected, glass, Modifier.fillMaxWidth()) { dialog = SessionDialog.Edit(it) }
-        } else {
-          Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            OrbitCard(viewModel, selected, Modifier.weight(1.55f))
-            DayAgenda(viewModel, visibleSessions, selected, glass, Modifier.weight(1f)) { dialog = SessionDialog.Edit(it) }
+        TimetableMode.Day -> Column(
+          Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+          val dayHolidays = remember(visibleSessions, selected) { holidaysOn(visibleSessions, selected) }
+          if (dayHolidays.isNotEmpty()) {
+            Text(
+              "Holiday today: ${dayHolidays.joinToString(", ") { it.topic }}",
+              fontSize = 12.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = androidx.compose.ui.graphics.Color(0xFFD97706),
+              modifier = Modifier
+                .fillMaxWidth()
+                .glass(RoundedCornerShape(16.dp), glass)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+            )
+          }
+          WeekOrbitStrip(visibleSessions, week, selected, glass, onSelect = { selected = it })
+          // The next day slides in from the right, an earlier one from the left.
+          com.example.ui.theme.SlideSwitch(selected) { selected ->
+            if (narrow) {
+              OrbitCard(viewModel, selected, Modifier.fillMaxWidth())
+              DayAgenda(viewModel, visibleSessions, selected, glass, Modifier.fillMaxWidth()) { dialog = SessionDialog.Edit(it) }
+            } else {
+              Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                OrbitCard(viewModel, selected, Modifier.weight(1.55f))
+                DayAgenda(viewModel, visibleSessions, selected, glass, Modifier.weight(1f)) { dialog = SessionDialog.Edit(it) }
+              }
+            }
           }
         }
+        TimetableMode.College -> Box(Modifier.weight(1f).requiredWidth(this@BoxWithConstraints.maxWidth)) {
+          CollegeTimetableView(
+            viewModel = viewModel,
+            sessions = sessions,
+            tasks = tasks,
+            selectedDate = selected,
+            onOpenConnections = { viewModel.navigateTo(Screen.Settings) },
+            onOpenSession = { dialog = SessionDialog.Edit(it) }
+          )
+        }
+        // The planner pads its own content, so it takes the full width here and lines up with the header.
+        TimetableMode.Planner -> Box(Modifier.weight(1f).requiredWidth(this@BoxWithConstraints.maxWidth)) {
+          TimetableScreen(viewModel, externalDate = selected, embedded = true)
+        }
       }
-      TimetableMode.College -> Box(Modifier.weight(1f).requiredWidth(this@BoxWithConstraints.maxWidth)) {
-        CollegeTimetableView(
-          viewModel = viewModel,
-          sessions = sessions,
-          tasks = tasks,
-          selectedDate = selected,
-          onOpenConnections = { viewModel.navigateTo(Screen.Settings) },
-          onOpenSession = { dialog = SessionDialog.Edit(it) }
-        )
-      }
-      // The planner pads its own content, so it takes the full width here and lines up with the header.
-      TimetableMode.Planner -> Box(Modifier.weight(1f).requiredWidth(this@BoxWithConstraints.maxWidth)) {
-        TimetableScreen(viewModel, externalDate = selected, embedded = true)
-      }
+    }
     }
   }
   }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -375,10 +376,31 @@ fun WeekGrid(
         val resizing = d.mode != DragMode.Move
         val (laneX, laneW) = laneLayout(colWidth, d.lane, d.lanes)
         val laneWidth = if (resizing) laneW else colWidth
+        // Where it snaps to, plus a rubber band past the week's edges (before Monday, after Sunday,
+        // above midnight, below the end of the day): it follows a little, resisting more the further it goes.
+        val snapX = colPx * day + if (resizing) with(density) { laneX.toPx() } else 0f
+        val snapY = minutePx * s
+        val target = if (d.mode == DragMode.Move) {
+          val rawX = if (repeats(d.block.session)) snapX else colPx * d.day + d.dx
+          val rawY = minutePx * d.block.start + d.dy
+          val maxY = minutePx * (DAY_MINUTES - (d.block.end - d.block.start)).coerceAtLeast(0)
+          Offset(
+            snapX + com.example.ui.theme.rubberBand(rawX - rawX.coerceIn(0f, colPx * 6), colPx),
+            snapY + com.example.ui.theme.rubberBand(rawY - rawY.coerceIn(0f, maxY), minutePx * 60)
+          )
+        } else Offset(snapX, snapY)
+        // It glides between slots on a spring that keeps its speed, instead of jumping 15 minutes at a time.
+        val ghost = remember { androidx.compose.animation.core.Animatable(target, Offset.VectorConverter) }
+        val reduce = com.example.ui.theme.LocalSystemAccessibility.current.reduceMotion
+        LaunchedEffect(target) {
+          if (reduce) ghost.snapTo(target)
+          else ghost.animateTo(target, androidx.compose.animation.core.spring(stiffness = com.example.ui.theme.Motion.stiffness(0.12f)))
+        }
         Box(
           Modifier
             .zIndex(100f)
-            .offset(x = colWidth * day + if (resizing) laneX else 0.dp, y = minute * s)
+            // Moved by placement only (no re-layout of the grid each frame).
+            .offset { androidx.compose.ui.unit.IntOffset(ghost.value.x.roundToInt(), ghost.value.y.roundToInt()) }
             .size(laneWidth, height)
             .padding(horizontal = 3.dp, vertical = 1.dp)
             .shadow(10.dp, RoundedCornerShape(10.dp), clip = false)

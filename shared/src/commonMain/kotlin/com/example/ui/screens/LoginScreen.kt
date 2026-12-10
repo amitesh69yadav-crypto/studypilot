@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.shake
+import com.example.ui.theme.entrance
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import com.example.shared.resources.Res
 import com.example.shared.resources.studypilot_logo
@@ -564,8 +567,8 @@ fun LoginScreen(
         )
       },
       confirmButton = {
-        TextButton(onClick = { showForgotPasswordDialog = false }) { Text("OK") }
-      }
+        TextButton(onClick = { showForgotPasswordDialog = false }, modifier = Modifier.pressSqueeze()) { Text("OK") }
+      }, modifier = Modifier.entrance()
     )
   }
 }
@@ -637,6 +640,9 @@ private fun AuthFormContent(
   onForgotPasswordClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
+  // A wrong password or a bad field shakes the message and the fields, not just turns them red.
+  val errorShake = com.example.ui.theme.rememberShake()
+  androidx.compose.runtime.LaunchedEffect(errorMessage) { if (errorMessage != null) errorShake.play() }
   Column(
     modifier = modifier
       .fillMaxWidth()
@@ -723,6 +729,7 @@ private fun AuthFormContent(
         color = MaterialTheme.colorScheme.errorContainer,
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier
+          .shake(errorShake)
           .fillMaxWidth()
           .padding(bottom = 12.dp)
       ) {
@@ -808,7 +815,7 @@ private fun AuthFormContent(
       shape = RoundedCornerShape(12.dp),
       modifier = Modifier
         .fillMaxWidth()
-        .testTag("login_email_input"),
+        .testTag("login_email_input").shake(errorShake),
       colors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = MaterialTheme.colorScheme.primary,
         focusedLabelColor = MaterialTheme.colorScheme.primary
@@ -824,7 +831,7 @@ private fun AuthFormContent(
       label = { Text("Password *") },
       leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
       trailingIcon = {
-        IconButton(onClick = onTogglePasswordVisibility) {
+        IconButton(onClick = onTogglePasswordVisibility, modifier = Modifier.pressSqueeze()) {
           Icon(
             imageVector = if (isPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
             contentDescription = if (isPasswordVisible) "Hide password" else "Show password"
@@ -837,7 +844,7 @@ private fun AuthFormContent(
       shape = RoundedCornerShape(12.dp),
       modifier = Modifier
         .fillMaxWidth()
-        .testTag("login_password_input"),
+        .testTag("login_password_input").shake(errorShake),
       colors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = MaterialTheme.colorScheme.primary,
         focusedLabelColor = MaterialTheme.colorScheme.primary
@@ -854,7 +861,7 @@ private fun AuthFormContent(
         label = { Text("Confirm password *") },
         leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         trailingIcon = {
-          IconButton(onClick = onToggleConfirmPasswordVisibility) {
+          IconButton(onClick = onToggleConfirmPasswordVisibility, modifier = Modifier.pressSqueeze()) {
             Icon(
               imageVector = if (isConfirmPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
               contentDescription = if (isConfirmPasswordVisible) "Hide password" else "Show password"
@@ -867,7 +874,7 @@ private fun AuthFormContent(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
           .fillMaxWidth()
-          .testTag("signup_confirm_password_input"),
+          .testTag("signup_confirm_password_input").shake(errorShake),
         colors = OutlinedTextFieldDefaults.colors(
           focusedBorderColor = MaterialTheme.colorScheme.primary,
           focusedLabelColor = MaterialTheme.colorScheme.primary
@@ -909,7 +916,7 @@ private fun AuthFormContent(
         TextButton(
           onClick = onForgotPasswordClick,
           contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-          modifier = Modifier.heightIn(min = 40.dp)
+          modifier = Modifier.heightIn(min = 40.dp).pressSqueeze()
         ) {
           Text(
             text = "Forgot password?",
@@ -938,7 +945,7 @@ private fun AuthFormContent(
       modifier = Modifier
         .fillMaxWidth()
         .height(48.dp)
-        .testTag("auth_submit_button")
+        .testTag("auth_submit_button").pressSqueeze()
     ) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -985,7 +992,7 @@ private fun AuthFormContent(
       modifier = Modifier
         .fillMaxWidth()
         .heightIn(min = 48.dp)
-        .testTag("login_google_button")
+        .testTag("login_google_button").pressSqueeze()
     ) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1023,7 +1030,7 @@ private fun AuthFormContent(
       modifier = Modifier
         .fillMaxWidth()
         .heightIn(min = 48.dp)
-        .testTag("login_guest_button")
+        .testTag("login_guest_button").pressSqueeze()
     ) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1065,7 +1072,7 @@ private fun AuthFormContent(
           onAuthModeChange(if (authMode == AuthMode.SIGN_IN) AuthMode.SIGN_UP else AuthMode.SIGN_IN)
         },
         contentPadding = PaddingValues(horizontal = 6.dp),
-        modifier = Modifier.align(Alignment.CenterVertically)
+        modifier = Modifier.align(Alignment.CenterVertically).pressSqueeze()
       ) {
         Text(
           text = if (authMode == AuthMode.SIGN_IN) "Create one now" else "Sign in",

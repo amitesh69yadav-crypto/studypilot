@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.pressSqueeze
+import com.example.ui.theme.smoothHeight
+import com.example.ui.theme.entrance
 import androidx.compose.foundation.lazy.itemsIndexed
 import com.example.platform.PlatformBackHandler
 import androidx.compose.foundation.layout.height
@@ -229,7 +232,7 @@ private fun noteFrom(thread: QaThread, pair: QaPair) = StudyNote(
 
 @Composable
 private fun NewNoteButton(onClick: () -> Unit) {
-  Button(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) {
+  Button(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp).pressSqueeze()) {
     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
     Spacer(Modifier.width(6.dp))
     Text("New note", maxLines = 1)
@@ -332,9 +335,9 @@ private fun SubjectNotes(
         Modifier.fillMaxWidth().padding(start = (hPad - 6.dp).coerceAtLeast(2.dp), end = hPad, top = 2.dp),
         verticalAlignment = Alignment.CenterVertically
       ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
+        com.example.ui.theme.Hint("All subjects") { IconButton(onClick = onBack, modifier = Modifier.size(36.dp).pressSqueeze()) {
           Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "All subjects")
-        }
+        } }
         Spacer(Modifier.width(4.dp))
         Text(subject, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
@@ -393,7 +396,7 @@ private fun ChapterNotes(notes: List<StudyNote>, empty: Boolean, onOpen: (StudyN
       icon = Icons.Default.EditNote,
       title = "No notes yet",
       description = "Give it a chapter as the title, a topic as the heading, then write what you learned in your own words.",
-      actionButton = { Button(onClick = { onNewNote("") }) { Text("Write a note") } },
+      actionButton = { Button(onClick = { onNewNote("") }, modifier = Modifier.pressSqueeze()) { Text("Write a note") } },
       modifier = Modifier.fillMaxSize()
     )
     return
@@ -423,7 +426,7 @@ private fun ChapterNotes(notes: List<StudyNote>, empty: Boolean, onOpen: (StudyN
             )
             Text(chapter, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
           }
-          TextButton(onClick = { onNewNote(if (chapter == NO_CHAPTER) "" else chapter) }) {
+          TextButton(onClick = { onNewNote(if (chapter == NO_CHAPTER) "" else chapter) }, modifier = Modifier.pressSqueeze()) {
             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
             Text("Add topic")
@@ -518,7 +521,7 @@ private fun ThreadCard(
   val actions = LocalPlatformActions.current
   // Answers saved from this card while it's on screen, so the button can say so.
   var saved by remember(thread) { mutableStateOf(emptySet<Int>()) }
-  Card(onClick = onToggle, modifier = Modifier.fillMaxWidth().animateContentSize()) {
+  Card(onClick = onToggle, modifier = Modifier.fillMaxWidth().smoothHeight()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -534,7 +537,7 @@ private fun ThreadCard(
       }
       if (expanded) {
         if (thread.url.isNotBlank()) {
-          TextButton(onClick = { actions.openUrl(thread.url) }) {
+          TextButton(onClick = { actions.openUrl(thread.url) }, modifier = Modifier.pressSqueeze()) {
             Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text("Open the original chat")
@@ -552,7 +555,7 @@ private fun ThreadCard(
               existingNotes.any { it.heading.equals(h, ignoreCase = true) }
             }
             if (i in saved || alreadySaved) {
-              OutlinedButton(onClick = {}, enabled = false, contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.heightIn(min = 40.dp)) {
+              OutlinedButton(onClick = {}, enabled = false, contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.heightIn(min = 40.dp).pressSqueeze(false)) {
                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Saved to my notes", fontWeight = FontWeight.SemiBold)
@@ -561,7 +564,7 @@ private fun ThreadCard(
               Button(
                 onClick = { onSaveAsNote(pair); saved = saved + i },
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                modifier = Modifier.heightIn(min = 40.dp)
+                modifier = Modifier.heightIn(min = 40.dp).pressSqueeze()
               ) {
                 Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -675,15 +678,15 @@ private fun NoteEditor(
     confirmButton = {
       Button(
         onClick = { onSave(note.copy(title = chapter.trim(), heading = topic.trim(), body = body, subjectName = subject, pinned = pinned)) },
-        enabled = chapter.isNotBlank() || topic.isNotBlank() || body.isNotBlank()
+        enabled = chapter.isNotBlank() || topic.isNotBlank() || body.isNotBlank(), modifier = Modifier.pressSqueeze(chapter.isNotBlank() || topic.isNotBlank() || body.isNotBlank())
       ) { Text("Save") }
     },
     dismissButton = {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (note.id != 0L) OutlinedButton(onClick = onDelete) { Text("Delete") }
-        TextButton(onClick = onDismiss) { Text("Cancel") }
+        if (note.id != 0L) OutlinedButton(onClick = onDelete, modifier = Modifier.pressSqueeze()) { Text("Delete") }
+        TextButton(onClick = onDismiss, modifier = Modifier.pressSqueeze()) { Text("Cancel") }
       }
-    }
+    }, modifier = Modifier.entrance()
   )
 }
 
@@ -730,7 +733,7 @@ private fun DocumentList(files: List<com.example.data.model.CourseDocument>, sub
           UploadDocumentButton(viewModel, presetSubject = subject, outlined = true)
           if (relevanceTab == 1 && unimportantFiles.isNotEmpty()) {
             var confirmDelete by remember { mutableStateOf(false) }
-            TextButton(onClick = { confirmDelete = true }) {
+            TextButton(onClick = { confirmDelete = true }, modifier = Modifier.pressSqueeze()) {
               Text("Delete all (${unimportantFiles.size})", color = MaterialTheme.colorScheme.error)
             }
             if (confirmDelete) {
@@ -744,11 +747,11 @@ private fun DocumentList(files: List<com.example.data.model.CourseDocument>, sub
                   )
                 },
                 confirmButton = {
-                  TextButton(onClick = { confirmDelete = false; viewModel.deleteAllUnimportantDocuments(unimportantFiles) }) {
+                  TextButton(onClick = { confirmDelete = false; viewModel.deleteAllUnimportantDocuments(unimportantFiles) }, modifier = Modifier.pressSqueeze()) {
                     Text("Delete", color = MaterialTheme.colorScheme.error)
                   }
                 },
-                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+                dismissButton = { TextButton(onClick = { confirmDelete = false }, modifier = Modifier.pressSqueeze()) { Text("Cancel") } }, modifier = Modifier.entrance()
               )
             }
           }
@@ -830,23 +833,23 @@ private fun DocumentList(files: List<com.example.data.model.CourseDocument>, sub
                 if (doc.isImportant) {
                   com.example.ui.theme.Button(onClick = { viewModel.startDocumentQuiz(doc) }, enabled = !reading && !failed, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Make quiz", maxLines = 1) }
                   if (actions.pickDocument != null && (doc.localPath.isNotBlank() || doc.text.isNotBlank())) {
-                    TextButton(onClick = { viewModel.openPreview(doc) }) { Text("Preview", maxLines = 1) }
+                    TextButton(onClick = { viewModel.openPreview(doc) }, modifier = Modifier.pressSqueeze()) { Text("Preview", maxLines = 1) }
                   } else if (doc.localPath.isNotBlank() && viewModel.connectsHere) {
-                    TextButton(onClick = { actions.openFile(doc.localPath) }) { Text("Open", maxLines = 1) }
+                    TextButton(onClick = { actions.openFile(doc.localPath) }, modifier = Modifier.pressSqueeze()) { Text("Open", maxLines = 1) }
                   }
                   if (!reading) {
-                    TextButton(onClick = { viewModel.rescanDocument(doc) }) { Text("Read again", maxLines = 1) }
-                    TextButton(onClick = { viewModel.moveDocumentToUnimportant(doc) }) { Text("Not study", maxLines = 1) }
+                    TextButton(onClick = { viewModel.rescanDocument(doc) }, modifier = Modifier.pressSqueeze()) { Text("Read again", maxLines = 1) }
+                    TextButton(onClick = { viewModel.moveDocumentToUnimportant(doc) }, modifier = Modifier.pressSqueeze()) { Text("Not study", maxLines = 1) }
                   }
-                  TextButton(onClick = { viewModel.removeDocument(doc) }) { Text("Remove", maxLines = 1) }
+                  TextButton(onClick = { viewModel.removeDocument(doc) }, modifier = Modifier.pressSqueeze()) { Text("Remove", maxLines = 1) }
                 } else {
                   com.example.ui.theme.Button(onClick = { viewModel.moveDocumentToImportant(doc) }, contentPadding = PaddingValues(horizontal = 14.dp)) {
                     Text("Move to Important", maxLines = 1)
                   }
                   if (actions.pickDocument != null && doc.localPath.isNotBlank()) {
-                    TextButton(onClick = { viewModel.openPreview(doc) }) { Text("Preview", maxLines = 1) }
+                    TextButton(onClick = { viewModel.openPreview(doc) }, modifier = Modifier.pressSqueeze()) { Text("Preview", maxLines = 1) }
                   }
-                  TextButton(onClick = { viewModel.removeDocument(doc) }) {
+                  TextButton(onClick = { viewModel.removeDocument(doc) }, modifier = Modifier.pressSqueeze()) {
                     Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1)
                   }
                 }
