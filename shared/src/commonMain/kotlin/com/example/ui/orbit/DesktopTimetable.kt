@@ -108,10 +108,9 @@ fun DesktopTimetable(viewModel: StudyPilotViewModel, showAddDialogOnInit: Boolea
       Row(verticalAlignment = Alignment.CenterVertically) {
         SegmentedPills(TimetableMode.entries.map { it.label }, mode.ordinal, glass) { mode = TimetableMode.entries[it] }
         Spacer(Modifier.weight(1f))
-        if (mode != TimetableMode.College) {
-          GlassPill(if (mergeCollege) "Merged" else "My plan", glass) { viewModel.setMergeCollegeTimetable(!mergeCollege) }
-          Spacer(Modifier.width(6.dp))
-        }
+        // The same buttons on every tab, so nothing moves when switching.
+        GlassPill(if (mergeCollege) "Merged" else "My plan", glass) { viewModel.setMergeCollegeTimetable(!mergeCollege) }
+        Spacer(Modifier.width(6.dp))
         InkPill("Add", glass) { dialog = SessionDialog.New(selected, if (selected == today) nextSlot() else 9 * 60) }
 
       }
@@ -131,11 +130,8 @@ fun DesktopTimetable(viewModel: StudyPilotViewModel, showAddDialogOnInit: Boolea
             .padding(vertical = 8.dp),
           maxLines = 1
         )
-        val away = if (mode == TimetableMode.Week) today !in week else selected != today
-        if (away) {
-          GlassPill(if (mode == TimetableMode.Week) "This week" else "Today", glass) { selected = today }
-          Spacer(Modifier.width(8.dp))
-        }
+        GlassPill("Today", glass) { selected = today }
+        Spacer(Modifier.width(8.dp))
         GlassCircleButton(Icons.Default.ChevronRight, if (step == 7) "Next week" else "Next day", glass) { selected = shiftDate(selected, step) }
       }
 
@@ -146,12 +142,15 @@ fun DesktopTimetable(viewModel: StudyPilotViewModel, showAddDialogOnInit: Boolea
   val toolbar: @Composable () -> Unit = {
     // In a smaller window the controls tighten (a shorter date, a round Add) rather than wrapping.
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val tight = maxWidth < 640.dp
+    // Too little room for everything at full size: the same buttons, just tighter (shorter date,
+    // slimmer pills, a round Add), never fewer or wrapped.
+    val tight = maxWidth < 900.dp
     Row(verticalAlignment = Alignment.CenterVertically) {
-      // The view switch sits in the middle of the free space between the title and the week controls.
-      Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-        SegmentedPills(TimetableMode.entries.map { it.label }, mode.ordinal, glass) { mode = TimetableMode.entries[it] }
-      }
+      // The same controls, in the same places and sizes, on every tab: the view switch at its full
+      // width (never squeezed), then a fixed-width date, Today, Merged and Add.
+      Spacer(Modifier.weight(1f))
+      SegmentedPills(TimetableMode.entries.map { it.label }, mode.ordinal, glass) { mode = TimetableMode.entries[it] }
+      Spacer(Modifier.width(12.dp))
       val step = if (mode == TimetableMode.Week) 7 else 1
       GlassCircleButton(Icons.Default.ChevronLeft, if (step == 7) "Previous week" else "Previous day", glass) {
         selected = shiftDate(selected, -step)
@@ -169,7 +168,7 @@ fun DesktopTimetable(viewModel: StudyPilotViewModel, showAddDialogOnInit: Boolea
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         modifier = Modifier
           .padding(horizontal = 4.dp)
-          .widthIn(min = if (tight) 96.dp else 170.dp)
+          .width(if (tight) 128.dp else 196.dp)
           .clip(CircleShape)
           .clickable { pickDate(selected) }
           .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -179,15 +178,10 @@ fun DesktopTimetable(viewModel: StudyPilotViewModel, showAddDialogOnInit: Boolea
       GlassCircleButton(Icons.Default.ChevronRight, if (step == 7) "Next week" else "Next day", glass) {
         selected = shiftDate(selected, step)
       }
-      val away = if (mode == TimetableMode.Week) today !in week else selected != today
-      if (away && !tight) {
-        Spacer(Modifier.width(8.dp))
-        GlassPill(if (mode == TimetableMode.Week) "This week" else "Today", glass) { selected = today }
-      }
-      if (!tight && mode != TimetableMode.College) {
-        Spacer(Modifier.width(8.dp))
-        GlassPill(if (mergeCollege) "Merged" else "My plan", glass) { viewModel.setMergeCollegeTimetable(!mergeCollege) }
-      }
+      Spacer(Modifier.width(if (tight) 6.dp else 8.dp))
+      GlassPill("Today", glass, compact = tight) { selected = today }
+      Spacer(Modifier.width(if (tight) 6.dp else 8.dp))
+      GlassPill(if (mergeCollege) "Merged" else "My plan", glass, compact = tight) { viewModel.setMergeCollegeTimetable(!mergeCollege) }
       Spacer(Modifier.width(10.dp))
       val add = { dialog = SessionDialog.New(selected, if (selected == today) nextSlot() else 9 * 60) }
       if (tight) {
@@ -427,15 +421,16 @@ private fun DayAgenda(
 }
 
 @Composable
-private fun GlassPill(label: String, glass: GlassColors, onClick: () -> Unit) {
+private fun GlassPill(label: String, glass: GlassColors, compact: Boolean = false, onClick: () -> Unit) {
   Box(
     Modifier
       .height(40.dp)
       .pressable(onClick) { glass(CircleShape, glass) }
-      .padding(horizontal = 16.dp),
+      .padding(horizontal = if (compact) 11.dp else 16.dp),
     contentAlignment = Alignment.Center
   ) {
-    Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = glass.text)
+    // One line always: a pill never breaks its word in two.
+    Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = glass.text, maxLines = 1, softWrap = false)
   }
 }
 
