@@ -319,7 +319,7 @@ private class GlassIndicationNode(
         // In quickly, out a little slower; a press lands at once.
         launch {
           if (pressed) tint.snapTo(goal)
-          else tint.animateTo(goal, androidx.compose.animation.core.tween(if (goal > tint.value) 120 else 220, easing = EaseOutStrong)) { invalidateDraw() }
+          else tint.animateTo(goal, Motion.tint()) { invalidateDraw() }
           invalidateDraw()
         }
       }
@@ -349,11 +349,12 @@ val EaseOutStrong = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f,
  */
 @androidx.compose.runtime.Composable
 fun Modifier.pressScale(interactionSource: androidx.compose.foundation.interaction.InteractionSource): Modifier {
-  if (LocalGlass.current == null) return this
+  if (LocalGlass.current == null || LocalSystemAccessibility.current.reduceMotion) return this
   val pressed = interactionSource.collectIsPressedAsState()
+  // Pressed in at once (on touch-down), springing back from wherever it is when let go.
   val scale = androidx.compose.animation.core.animateFloatAsState(
     targetValue = if (pressed.value) 0.97f else 1f,
-    animationSpec = androidx.compose.animation.core.tween(160, easing = EaseOutStrong),
+    animationSpec = Motion.press(),
     label = "press"
   )
   return this.graphicsLayer {

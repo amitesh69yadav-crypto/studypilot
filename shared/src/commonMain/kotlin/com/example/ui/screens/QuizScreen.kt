@@ -611,7 +611,22 @@ private fun PreparingQuizzes(
         "The AI finds the topics each document teaches and adds them to its subject. Then make a quiz from the subject or the document.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
       )
-      files.sortedByDescending { it.quizProgress }.forEach { doc ->
+      // A picture or a page of course info has nothing to study: not an error worth a red line each.
+      val nothingToStudy = { d: com.example.data.model.CourseDocument ->
+        d.quizStatus.startsWith("failed") && Regex("(?i)no study topics|no readable text").containsMatchIn(d.quizStatus)
+      }
+      val quiet = files.filter(nothingToStudy)
+      var showQuiet by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+      if (quiet.isNotEmpty()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            "${quiet.size} ${if (quiet.size == 1) "file has" else "files have"} nothing to study (pictures or course information)",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f)
+          )
+          TextButton(onClick = { showQuiet = !showQuiet }) { Text(if (showQuiet) "Hide" else "Show") }
+        }
+      }
+      files.filter { showQuiet || !nothingToStudy(it) }.sortedByDescending { it.quizProgress }.forEach { doc ->
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -619,11 +634,12 @@ private fun PreparingQuizzes(
               Text(
                 "${doc.subjectName} · " + (quizStateText(doc, onThisDevice) ?: ""),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (doc.quizStatus.startsWith("failed")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (doc.quizStatus.startsWith("failed") && !nothingToStudy(doc)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2
               )
             }
-            if (doc.quizStatus.startsWith("failed")) TextButton(onClick = { onRetry(doc) }) { Text("Try again") }
+            if (nothingToStudy(doc)) TextButton(onClick = { onCancel(doc) }) { Text("Remove") }
+            else if (doc.quizStatus.startsWith("failed")) TextButton(onClick = { onRetry(doc) }) { Text("Try again") }
             else TextButton(onClick = { onCancel(doc) }) { Text("Remove") }
           }
           if (!doc.quizStatus.startsWith("failed")) {

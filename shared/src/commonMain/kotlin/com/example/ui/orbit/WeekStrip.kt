@@ -55,7 +55,9 @@ fun WeekOrbitStrip(
   val today = todayDate()
   val accent = LocalStudyColors.current.deepSage
   val grow = remember { Animatable(0f) }
+  val reduceMotion = com.example.ui.theme.LocalSystemAccessibility.current.reduceMotion
   LaunchedEffect(week.first()) {
+    if (reduceMotion) { grow.snapTo(1f); return@LaunchedEffect }
     grow.snapTo(0f)
     grow.animateTo(1f, tween(600, easing = com.example.ui.theme.EaseOutStrong))
   }

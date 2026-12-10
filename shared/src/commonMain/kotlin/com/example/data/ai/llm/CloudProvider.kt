@@ -19,7 +19,7 @@ enum class CloudProvider(
 ) {
   GROQ(
     "Groq", "https://api.groq.com/openai/v1",
-    listOf("llama-3.3-70b-versatile", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.1-8b-instant"),
+    listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.1-8b-instant"),
     "https://console.groq.com/keys", "Free plan, no card: about 1,000 requests a day. Fastest.", 1000
   ),
   OPENROUTER(

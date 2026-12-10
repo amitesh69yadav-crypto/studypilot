@@ -115,7 +115,7 @@ fun GlassShell(
   var sidebarExpanded by remember { mutableStateOf(true) }
   val sidebarWidth by animateDpAsState(
     targetValue = if (sidebarExpanded) 224.dp else 0.dp,
-    animationSpec = tween(220, easing = com.example.ui.theme.EaseOutStrong)
+    animationSpec = com.example.ui.theme.motion(com.example.ui.theme.Motion.sheet())
   )
   val isMultiPane = layout != WorkspaceLayout.SINGLE && renderScreen != null
 
@@ -166,8 +166,9 @@ fun GlassShell(
           }
           Spacer(Modifier.height(if (isMultiPane) 6.dp else 14.dp))
           val enter = remember(currentScreen) { androidx.compose.animation.core.Animatable(0f) }
+          val reduceMotion = com.example.ui.theme.LocalSystemAccessibility.current.reduceMotion
           androidx.compose.runtime.LaunchedEffect(currentScreen) {
-            enter.animateTo(1f, tween(220, easing = com.example.ui.theme.EaseOutStrong))
+            enter.animateTo(1f, if (reduceMotion) com.example.ui.theme.Motion.fade() else com.example.ui.theme.Motion.sheet())
           }
           if (!isMultiPane) {
             Box(
@@ -176,7 +177,7 @@ fun GlassShell(
                 .fillMaxWidth()
                 .graphicsLayer {
                   alpha = 0.35f + 0.65f * enter.value
-                  translationY = (1f - enter.value) * 8.dp.toPx()
+                  translationY = if (reduceMotion) 0f else (1f - enter.value) * 8.dp.toPx()
                 }
             ) {
               CompositionLocalProvider(LocalHeaderControls provides headerControls) { content() }

@@ -110,7 +110,7 @@ fun main() {
         LocalAppearanceExtras provides { BackdropPicker(current = backdrop, onPick = pickBackdrop) },
         LocalIsDesktop provides true
       ) {
-        StudyPilotTheme(darkTheme = dark, style = AppStyle.Glass, fonts = desktopFonts()) {
+        StudyPilotTheme(darkTheme = dark, style = AppStyle.Glass, fonts = desktopFonts(), accessibility = rememberWindowsAccessibility()) {
           Box(Modifier.fillMaxSize()) {
             MeshBackground(backdrop)
             StudyPilotApp(viewModel = viewModel)

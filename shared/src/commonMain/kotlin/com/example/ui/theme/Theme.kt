@@ -127,9 +127,9 @@ private fun glassTypography(fonts: AppFonts?): androidx.compose.material3.Typogr
     // Tabular figures, so times and counts keep their width as the digits change.
     TextStyle(fontFamily = family, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, letterSpacing = (size * tracking).sp, fontFeatureSettings = "tnum")
   return androidx.compose.material3.Typography(
-    displayLarge = t(44, 50, FontWeight.Normal, serif, -0.01),
-    displayMedium = t(38, 44, FontWeight.Normal, serif, -0.01),
-    displaySmall = t(34, 40, FontWeight.Normal, serif, -0.01),
+    displayLarge = t(44, 50, FontWeight.Normal, serif, -0.02),
+    displayMedium = t(38, 44, FontWeight.Normal, serif, -0.02),
+    displaySmall = t(34, 40, FontWeight.Normal, serif, -0.02),
     headlineLarge = t(30, 36, FontWeight.Normal, serif, -0.01),
     headlineMedium = t(26, 32, FontWeight.Medium, sans, -0.02),
     headlineSmall = t(22, 28, FontWeight.Medium, sans, -0.02),
@@ -153,13 +153,16 @@ fun StudyPilotTheme(
   style: AppStyle = AppStyle.Classic,
   /** Glass only: the fonts to use (the desktop passes system fonts). */
   fonts: AppFonts? = null,
+  /** The system's reduce-motion, reduce-transparency and contrast settings. */
+  accessibility: SystemAccessibility = SystemAccessibility(),
   content: @Composable () -> Unit,
 ) {
   if (style == AppStyle.Glass) {
-    val glass = if (darkTheme) DarkGlass else LightGlass
+    val glass = (if (darkTheme) DarkGlass else LightGlass).forAccessibility(accessibility)
     val study = if (darkTheme) DarkGlassStudyColors else LightGlassStudyColors
     CompositionLocalProvider(
       LocalAppStyle provides style,
+      LocalSystemAccessibility provides accessibility,
       LocalGlass provides glass,
       LocalStudyColors provides study
     ) {
@@ -201,3 +204,15 @@ fun MyApplicationTheme(
   dynamicColor: Boolean = false,
   content: @Composable () -> Unit
 ) = StudyPilotTheme(darkTheme = darkTheme, dynamicColor = false, content = content)
+
+/**
+ * Glass as the system asks for it: with transparency off, every surface is its solid frost (nothing
+ * see-through); with high contrast, also a clear dark (or light) rim and stronger secondary text.
+ */
+internal fun GlassColors.forAccessibility(a: SystemAccessibility): GlassColors {
+  if (!a.reduceTransparency && !a.increaseContrast) return this
+  val solid = copy(fill = frost, inset = frost, selected = selected.copy(alpha = 1f))
+  if (!a.increaseContrast) return solid
+  val edge = if (dark) Color(0xCCFFFFFF) else Color(0x99000000)
+  return solid.copy(rimTop = edge, rimBottom = edge, insetRim = edge, muted = text.copy(alpha = 0.85f))
+}

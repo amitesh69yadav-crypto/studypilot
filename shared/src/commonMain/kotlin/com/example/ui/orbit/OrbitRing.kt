@@ -222,7 +222,9 @@ fun OrbitRing(
     }
   }
   val grow = remember { Animatable(0f) }
-  LaunchedEffect(Unit) { grow.animateTo(1f, tween(650, easing = com.example.ui.theme.EaseOutStrong)) }
+  // The ring draws itself in; with reduced motion it's simply there.
+  val reduceMotion = com.example.ui.theme.LocalSystemAccessibility.current.reduceMotion
+  LaunchedEffect(Unit) { if (reduceMotion) grow.snapTo(1f) else grow.animateTo(1f, tween(650, easing = com.example.ui.theme.EaseOutStrong)) }
 
   var drag by remember { mutableStateOf<RingDrag?>(null) }
   var hover by remember { mutableStateOf<DayBlock?>(null) }

@@ -97,7 +97,14 @@ class MainActivity : ComponentActivity() {
         LocalAppearanceExtras provides { BackdropPicker(current = backdrop, onPick = pickBackdrop) }
       ) {
         // The phone uses the same glass design as the PC, laid out for a phone.
-        StudyPilotTheme(darkTheme = isDark, style = AppStyle.Glass, fonts = phoneFonts()) {
+        // Android's "Remove animations" (animator duration scale 0): no movement, short fades.
+        val reduceMotion = remember {
+          android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }
+        StudyPilotTheme(
+          darkTheme = isDark, style = AppStyle.Glass, fonts = phoneFonts(),
+          accessibility = com.example.ui.theme.SystemAccessibility(reduceMotion = reduceMotion)
+        ) {
           Box(Modifier.fillMaxSize()) {
             MeshBackground(backdrop)
             StudyPilotApp(viewModel = viewModel)

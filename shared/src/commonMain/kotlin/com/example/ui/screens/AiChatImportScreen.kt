@@ -1180,10 +1180,13 @@ private fun ExtractedConceptCard(
         }
       }
 
-      if (concept.technicalDetails.isNotBlank()) {
+      // Details only when they add something beyond the definition above (often they repeat it).
+      val details = concept.technicalDetails.trim()
+      val norm = { t: String -> t.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim() }
+      if (details.isNotBlank() && !norm(concept.definition).contains(norm(details).take(160))) {
         Spacer(modifier = Modifier.height(12.dp))
         Text(
-          text = concept.technicalDetails,
+          text = details,
           style = MaterialTheme.typography.bodySmall,
           color = PaletteDarkText.copy(alpha = 0.85f),
           maxLines = if (isExpanded) Int.MAX_VALUE else 3,

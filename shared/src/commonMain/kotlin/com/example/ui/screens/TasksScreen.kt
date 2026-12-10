@@ -234,7 +234,8 @@ fun TaskItemCard(
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
             )
           }
-          Surface(
+          // A label that's the same on every task says nothing: only HIGH or LOW are shown.
+          if (!task.priority.equals("MEDIUM", ignoreCase = true)) Surface(
             shape = RoundedCornerShape(6.dp),
             color = priorityColor.copy(alpha = 0.15f)
           ) {
