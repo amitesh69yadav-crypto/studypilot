@@ -548,6 +548,7 @@ class StudyPilotRepository(
       dao.deleteSessionById(it.id)
       removed++
     }
+    dropClassesTheTimetableReplaces(userId) // class dates come from the timetable when there is one
     return ImportSummary(sessions = added, tasks = newTasks, updated = updated, removed = removed)
   }
 
@@ -562,6 +563,36 @@ class StudyPilotRepository(
    * Adds a learning system's courses: subjects, syllabus/pages, assignments, timed college calendar
    * events (lectures, exams, submissions, holidays), and study-filtered course files.
    */
+  /** "Algorithms and Data Structures - 005412" and "Algorithms and Data Structures (2627)" are one course. */
+  private fun courseKey(name: String) = name.substringBefore(" - ").replace(Regex("""\s*\(\d{4}\)\s*$"""), "").trim().lowercase()
+
+  /** Whether the student's own timetable (a calendar link or an uploaded file) has this course's classes. */
+  private fun timetableCovers(sessions: List<TimetableSession>, subjectId: Long, subjectName: String): Boolean =
+    sessions.any { s ->
+      (s.source.equals("COLLEGE_UPLOAD", true) || s.source.equals("COLLEGE_ICS", true)) && s.eventKind.equals("LECTURE", true) &&
+        ((subjectId != 0L && s.subjectId == subjectId) || courseKey(s.subjectName) == courseKey(subjectName))
+    }
+
+  /** A timetable entry named only after its course ("Computer Systems · Hoorcollege"), which Canvas can name better. */
+  private fun isBareClassName(topic: String, subjectName: String): Boolean =
+    topic.isBlank() || topic.lowercase().startsWith(courseKey(subjectName)) || courseKey(topic) == courseKey(subjectName)
+
+  /**
+   * Class dates come from the student's timetable when there is one: for every course it covers,
+   * classes added from Canvas, Moodle or Classroom are removed (their deadlines, exams and holidays
+   * stay). Courses the timetable doesn't have keep their classes from those apps. Returns how many went.
+   */
+  suspend fun dropClassesTheTimetableReplaces(userId: String): Int {
+    val sessions = dao.getSessionsListForUser(userId)
+    val replaced = sessions.filter { s ->
+      s.isCollegeEvent && s.eventKind.equals("LECTURE", true) &&
+        !s.source.equals("COLLEGE_UPLOAD", true) && !s.source.equals("COLLEGE_ICS", true) &&
+        timetableCovers(sessions, s.subjectId, s.subjectName)
+    }
+    replaced.forEach { dao.deleteSessionById(it.id) }
+    return replaced.size
+  }
+
   suspend fun importCourses(
     userId: String,
     courses: List<com.example.data.connect.LmsCourse>,
@@ -676,6 +707,16 @@ class StudyPilotRepository(
           }
         } else null
 
+        if (ev.kind == "LECTURE" && timetableCovers(existingSessions, evSubjectId, evSubjectName)) {
+          // The timetable gives this course's classes; Canvas only names one it lists ("HOC 3: …").
+          if (uploadMatch != null && ev.title.length > 3 && isBareClassName(uploadMatch.topic, uploadMatch.subjectName)) {
+            val named = uploadMatch.copy(topic = ev.title.take(120))
+            dao.updateSession(named)
+            existingSessions.replaceAll { if (it.id == named.id) named else it }
+            updated++
+          }
+          continue
+        }
         // The official timetable has this class: Canvas's own copy (from an earlier sync) goes, and
         // the official entry carries Canvas's topic from now on.
         val ownCopy = lmsSessionMap[ref]
@@ -830,6 +871,7 @@ class StudyPilotRepository(
         }
       }
     }
+    dropClassesTheTimetableReplaces(userId) // class dates come from the timetable when there is one
     return ImportSummary(
       subjects = newSubjects,
       topics = newTopics,
@@ -1644,6 +1686,7 @@ class StudyPilotRepository(
         }
       }
     }
+    dropClassesTheTimetableReplaces(userId) // class dates come from the timetable when there is one
     return TimetableUploadResult(filesProcessed, sessionsAdded, sessionsUpdated, tasksAdded)
   }
 

@@ -411,15 +411,15 @@ class ConnectionsTest {
         )
       )
       val syncRes = repo.importCourses("u", listOf(updatedCanvasCourse), "2026-12-01", sourceLabel = "Canvas")
-      assertEquals(1, syncRes.updated)
       assertEquals(0, syncRes.sessions)
 
+      // The timetable was given, so it alone sets class dates and times: Canvas adds no class and
+      // doesn't move this one; at most it names it.
       val afterCanvas = db.studyPilotDao().getSessionsListForUser("u").filter { it.date == "2026-12-08" }
-      assertEquals(1, afterCanvas.size) // overridden in-place, zero duplicate!
-      assertEquals("14:00", afterCanvas.single().startTime)
-      assertEquals("18:00", afterCanvas.single().endTime)
-      assertEquals("Room D.2.01", afterCanvas.single().location)
-      assertEquals("COLLEGE_CANVAS", afterCanvas.single().source)
+      assertEquals(1, afterCanvas.size)
+      assertEquals("13:00", afterCanvas.single().startTime)
+      assertEquals("Campus E.0.04", afterCanvas.single().location)
+      assertEquals("COLLEGE_UPLOAD", afterCanvas.single().source)
     }
   }
 
