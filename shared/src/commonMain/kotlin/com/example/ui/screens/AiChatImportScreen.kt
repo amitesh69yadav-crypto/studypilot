@@ -729,7 +729,7 @@ private fun ImportedChatCard(
         Spacer(modifier = Modifier.height(8.dp))
         Surface(
           color = PaletteCreamIvory,
-          shape = RoundedCornerShape(8.dp),
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
           modifier = Modifier.fillMaxWidth()
         ) {
           Row(
@@ -802,7 +802,7 @@ private fun ImportedChatCard(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
             onClick = onMoveSubject,
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = PaletteDeepSage),
             border = ButtonDefaults.outlinedButtonBorder.copy(brush = SolidColor(PaletteMediumSage)),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -815,7 +815,7 @@ private fun ImportedChatCard(
 
           OutlinedButton(
             onClick = onInspect,
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = PaletteDarkText),
             border = ButtonDefaults.outlinedButtonBorder.copy(brush = SolidColor(PaletteMediumSage)),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -1160,7 +1160,7 @@ private fun ExtractedConceptCard(
 
       Surface(
         color = PaletteCreamIvory,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
         modifier = Modifier.fillMaxWidth()
       ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -1199,7 +1199,7 @@ private fun ExtractedConceptCard(
         Spacer(modifier = Modifier.height(12.dp))
         Surface(
           color = PaletteDarkText,
-          shape = RoundedCornerShape(10.dp),
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
           modifier = Modifier.fillMaxWidth()
         ) {
           Column(modifier = Modifier.padding(12.dp)) {
@@ -1227,7 +1227,7 @@ private fun ExtractedConceptCard(
         Spacer(modifier = Modifier.height(12.dp))
         Surface(
           color = PalettePaleCeladon.copy(alpha = 0.6f),
-          shape = RoundedCornerShape(10.dp),
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
           border = BorderStroke(1.dp, PaletteMediumSage),
           modifier = Modifier.fillMaxWidth()
         ) {
@@ -1290,7 +1290,7 @@ private fun ExtractedConceptCard(
 
         Button(
           onClick = onDrillQuiz,
-          shape = RoundedCornerShape(10.dp),
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
           colors = ButtonDefaults.buttonColors(
             containerColor = PaletteDeepSage,
             contentColor = PaletteCreamIvory
@@ -2163,7 +2163,7 @@ private fun ExtractionPreviewDialog(
           if (sourceUrl.isNotBlank()) {
             Surface(
               color = PalettePaleCeladon.copy(alpha = 0.55f),
-              shape = RoundedCornerShape(10.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
               modifier = Modifier.fillMaxWidth()
             ) {
               Row(
@@ -2189,7 +2189,7 @@ private fun ExtractionPreviewDialog(
             onValueChange = { editableTitle = it },
             label = { Text("Conversation title") },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
             colors = OutlinedTextFieldDefaults.colors(
               focusedContainerColor = PaletteMintFoam,
               unfocusedContainerColor = PaletteMintFoam,
@@ -2204,7 +2204,7 @@ private fun ExtractionPreviewDialog(
               modifier = Modifier
                 .fillMaxWidth()
                 .testTag("preview_subject_selector"),
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
               colors = CardDefaults.outlinedCardColors(containerColor = PaletteMintFoam),
               border = BorderStroke(1.dp, PaletteMediumSage)
             ) {
@@ -2287,7 +2287,7 @@ private fun ExtractionPreviewDialog(
                 onValueChange = { newSubjectName = it },
                 label = { Text("Subject Name *") },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
                 modifier = Modifier.weight(2f)
               )
               OutlinedTextField(
@@ -2295,7 +2295,7 @@ private fun ExtractionPreviewDialog(
                 onValueChange = { newSubjectCode = it },
                 label = { Text("Code") },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
                 modifier = Modifier.weight(1f)
               )
             }
@@ -2307,7 +2307,7 @@ private fun ExtractionPreviewDialog(
             label = { Text("Tags") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
             colors = OutlinedTextFieldDefaults.colors(
               focusedContainerColor = PaletteMintFoam,
               unfocusedContainerColor = PaletteMintFoam,
@@ -2317,7 +2317,7 @@ private fun ExtractionPreviewDialog(
 
           Surface(
             color = PaletteMintFoam,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
             modifier = Modifier.fillMaxWidth()
           ) {
             Column(modifier = Modifier.padding(12.dp)) {
@@ -2347,7 +2347,7 @@ private fun ExtractionPreviewDialog(
           preview.concepts.forEachIndexed { index, draft ->
             Surface(
               color = PaletteMintFoam,
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
               modifier = Modifier.fillMaxWidth()
             ) {
               Column(modifier = Modifier.padding(12.dp)) {
@@ -2408,7 +2408,7 @@ private fun ExtractionPreviewDialog(
             modifier = Modifier
               .weight(1f)
               .heightIn(min = 48.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = PaletteDarkText)
           ) {
             Text("Discard", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
@@ -2429,7 +2429,7 @@ private fun ExtractionPreviewDialog(
               .weight(1f)
               .heightIn(min = 48.dp)
               .testTag("confirm_save_concepts_button"),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
             colors = ButtonDefaults.buttonColors(
               containerColor = PaletteDeepSage,
               contentColor = PaletteCreamIvory
@@ -2497,7 +2497,7 @@ private fun MoveChatToSubjectDialog(
           subjects.forEach { subject ->
             val isChosen = !createNew && selected?.id == subject.id
             Surface(
-              shape = RoundedCornerShape(10.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
               color = if (isChosen) PaletteDeepSage else PaletteMintFoam,
               border = BorderStroke(1.dp, if (isChosen) PaletteDeepSage else PaletteMediumSage),
               modifier = Modifier
@@ -2537,12 +2537,12 @@ private fun MoveChatToSubjectDialog(
           }
 
           Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
             color = if (createNew) PaletteDeepSage else PalettePaleCeladon,
             border = BorderStroke(1.dp, PaletteMediumSage),
             modifier = Modifier
               .fillMaxWidth()
-              .clip(RoundedCornerShape(10.dp)).clickable { createNew = true }
+              .clip(RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp))).clickable { createNew = true }
           ) {
             Row(
               modifier = Modifier
@@ -2577,7 +2577,7 @@ private fun MoveChatToSubjectDialog(
               onValueChange = { newName = it },
               label = { Text("Subject name *") },
               singleLine = true,
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
               modifier = Modifier.weight(2f)
             )
             OutlinedTextField(
@@ -2585,7 +2585,7 @@ private fun MoveChatToSubjectDialog(
               onValueChange = { newCode = it },
               label = { Text("Code") },
               singleLine = true,
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
               modifier = Modifier.weight(1f)
             )
           }
@@ -2598,7 +2598,7 @@ private fun MoveChatToSubjectDialog(
           OutlinedButton(
             onClick = onDismiss,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp))
           ) {
             Text("Cancel", maxLines = 1, softWrap = false)
           }
@@ -2614,7 +2614,7 @@ private fun MoveChatToSubjectDialog(
             },
             enabled = if (createNew) newName.isNotBlank() else selected != null,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
             colors = ButtonDefaults.buttonColors(
               containerColor = PaletteDeepSage,
               contentColor = PaletteCreamIvory
@@ -2688,7 +2688,7 @@ private fun InspectSourceChatDialog(
           Spacer(modifier = Modifier.height(8.dp))
           Surface(
             color = PalettePaleCeladon.copy(alpha = 0.55f),
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
             modifier = Modifier.fillMaxWidth()
           ) {
             Row(
@@ -2713,7 +2713,7 @@ private fun InspectSourceChatDialog(
 
         Surface(
           color = PaletteMintFoam,
-          shape = RoundedCornerShape(14.dp),
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
           modifier = Modifier
             .weight(1f)
             .fillMaxWidth()
@@ -2740,7 +2740,7 @@ private fun InspectSourceChatDialog(
         Button(
           onClick = onDismiss,
           modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
           colors = ButtonDefaults.buttonColors(
             containerColor = PaletteDeepSage,
             contentColor = PaletteCreamIvory
@@ -2792,7 +2792,7 @@ private fun EditChatDetailsDialog(
           onValueChange = { title = it },
           label = { Text("Title") },
           modifier = Modifier.fillMaxWidth(),
-          shape = RoundedCornerShape(12.dp)
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp))
         )
 
         OutlinedTextField(
@@ -2800,7 +2800,7 @@ private fun EditChatDetailsDialog(
           onValueChange = { selectedSubjectName = it },
           label = { Text("Subject / Course Name") },
           modifier = Modifier.fillMaxWidth(),
-          shape = RoundedCornerShape(12.dp)
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp))
         )
 
         OutlinedTextField(
@@ -2808,7 +2808,7 @@ private fun EditChatDetailsDialog(
           onValueChange = { tags = it },
           label = { Text("Tags") },
           modifier = Modifier.fillMaxWidth(),
-          shape = RoundedCornerShape(12.dp)
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp))
         )
 
         Row(
@@ -2818,7 +2818,7 @@ private fun EditChatDetailsDialog(
           OutlinedButton(
             onClick = onDismiss,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp))
           ) {
             Text("Cancel", maxLines = 1, softWrap = false)
           }
@@ -2828,7 +2828,7 @@ private fun EditChatDetailsDialog(
               onSave(chat.copy(title = title, subjectName = selectedSubjectName, subjectId = subjId, tags = tags))
             },
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp)),
             colors = ButtonDefaults.buttonColors(
               containerColor = PaletteDeepSage,
               contentColor = PaletteCreamIvory
@@ -2894,28 +2894,28 @@ private fun EditConceptDialog(
             onValueChange = { conceptName = it },
             label = { Text("Concept name") },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp))
           )
           OutlinedTextField(
             value = topic,
             onValueChange = { topic = it },
             label = { Text("Topic name") },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp))
           )
           OutlinedTextField(
             value = subtopic,
             onValueChange = { subtopic = it },
             label = { Text("Subtopic") },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp))
           )
           OutlinedTextField(
             value = definition,
             onValueChange = { definition = it },
             label = { Text("Definition") },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp)),
             minLines = 2
           )
           OutlinedTextField(
@@ -2923,7 +2923,7 @@ private fun EditConceptDialog(
             onValueChange = { technicalDetails = it },
             label = { Text("Explanation") },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp)),
             minLines = 3
           )
           OutlinedTextField(
@@ -2931,7 +2931,7 @@ private fun EditConceptDialog(
             onValueChange = { misconceptions = it },
             label = { Text("Common mistake") },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp)),
             minLines = 2
           )
         }
@@ -2945,7 +2945,7 @@ private fun EditConceptDialog(
           OutlinedButton(
             onClick = onDismiss,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp))
           ) {
             Text("Cancel", maxLines = 1, softWrap = false)
           }
@@ -2963,7 +2963,7 @@ private fun EditConceptDialog(
               )
             },
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp)),
             colors = ButtonDefaults.buttonColors(
               containerColor = PaletteDeepSage,
               contentColor = PaletteCreamIvory

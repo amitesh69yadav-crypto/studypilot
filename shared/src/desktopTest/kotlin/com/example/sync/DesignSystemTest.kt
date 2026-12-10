@@ -5,6 +5,7 @@ import com.example.ui.theme.LightGlass
 import com.example.ui.theme.Motion
 import com.example.ui.theme.SystemAccessibility
 import com.example.ui.theme.forAccessibility
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -17,6 +18,22 @@ class DesignSystemTest {
     assertEquals(246.7f, Motion.stiffness(0.4f), 0.5f)
     assertEquals(438.6f, Motion.stiffness(0.3f), 0.5f)
     assertTrue(Motion.stiffness(0.15f) > Motion.stiffness(0.3f), "press is the quickest")
+  }
+
+  @Test
+  fun nestedCornersAreConcentric() {
+    fun r(outer: Int, inset: Int, height: Float? = null) =
+      com.example.ui.theme.concentricRadius(outer.dp, inset.dp, height?.dp ?: androidx.compose.ui.unit.Dp.Unspecified).value
+    // 1. Tight padding: outer minus padding (and border), so the gap stays even around the corner.
+    assertEquals(12f, r(16, 4))
+    assertEquals(10f, r(16, 4 + 2), "a border counts too")
+    // 2. Roomy padding: never under half the outer radius (no square button in a round card).
+    assertEquals(8f, r(16, 16))
+    assertEquals(13f, r(26, 20))
+    assertEquals(4f, r(8, 12))
+    // 3. Never rounder than a pill.
+    assertEquals(5f, r(12, 4, height = 10f))
+    assertEquals(7f, r(14, 14, height = 36f))
   }
 
   @Test

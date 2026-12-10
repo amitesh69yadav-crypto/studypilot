@@ -302,7 +302,7 @@ fun MobileClockAlarmCard(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary
           ),
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
           modifier = Modifier.weight(1f).heightIn(min = 44.dp)
         ) {
           Text("Quick alarm", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
@@ -311,7 +311,7 @@ fun MobileClockAlarmCard(
           onClick = onTestAlarmSoundClick,
           colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
           border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
           modifier = Modifier.weight(1f).heightIn(min = 44.dp)
         ) {
           Text("Test sound", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)

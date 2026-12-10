@@ -212,7 +212,7 @@ fun SettingsScreen(
           if (isGuestMode) {
             Button(
               onClick = { viewModel.navigateTo(com.example.ui.viewmodel.Screen.Login) },
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
               colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -236,7 +236,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             Surface(
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
               color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
               modifier = Modifier.fillMaxWidth()
             ) {
@@ -280,7 +280,7 @@ fun SettingsScreen(
                   editRole = currentUser.role
                   showEditProfileDialog = true
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
                 colors = ButtonDefaults.filledTonalButtonColors(
                   containerColor = MaterialTheme.colorScheme.primaryContainer,
                   contentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -296,7 +296,7 @@ fun SettingsScreen(
 
               OutlinedButton(
                 onClick = { viewModel.logout() },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 colors = ButtonDefaults.outlinedButtonColors(
                   contentColor = MaterialTheme.colorScheme.onSurface
@@ -319,7 +319,7 @@ fun SettingsScreen(
             ) {
               FilledTonalButton(
                 onClick = { viewModel.syncCloudData() },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
                 colors = ButtonDefaults.filledTonalButtonColors(
                   containerColor = CyanAccent.copy(alpha = 0.15f),
                   contentColor = MaterialTheme.colorScheme.onSurface
@@ -335,7 +335,7 @@ fun SettingsScreen(
 
               OutlinedButton(
                 onClick = { showDeleteCurrentAccountDialog = true },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                 colors = ButtonDefaults.outlinedButtonColors(
                   contentColor = MaterialTheme.colorScheme.error
@@ -353,7 +353,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             Surface(
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
               color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
               modifier = Modifier.fillMaxWidth()
             ) {
@@ -424,7 +424,7 @@ fun SettingsScreen(
             ).forEach { (mode, label, icon) ->
               val isSelected = currentThemeMode == mode
               Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
                 color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                 border = androidx.compose.foundation.BorderStroke(
                   1.dp,
@@ -433,7 +433,7 @@ fun SettingsScreen(
                 modifier = Modifier
                   .weight(1f)
                   .heightIn(min = 44.dp)
-                  .clip(RoundedCornerShape(12.dp)).clickable { viewModel.setThemeMode(mode) }
+                  .clip(RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))).clickable { viewModel.setThemeMode(mode) }
               ) {
                 Row(
                   modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
@@ -489,7 +489,7 @@ fun SettingsScreen(
               verticalAlignment = Alignment.CenterVertically,
               modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)))
                 .clickable { viewModel.setAlarmSound(sound) }
                 .padding(horizontal = 8.dp, vertical = 10.dp)
             ) {
@@ -547,7 +547,7 @@ fun SettingsScreen(
               )
             }
             Surface(
-              shape = RoundedCornerShape(8.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
               color = MaterialTheme.colorScheme.primaryContainer
             ) {
               Text(
@@ -564,7 +564,7 @@ fun SettingsScreen(
 
           if (savedAccounts.isEmpty()) {
             Surface(
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
               color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
               modifier = Modifier.fillMaxWidth()
             ) {
@@ -580,7 +580,7 @@ fun SettingsScreen(
               savedAccounts.forEach { account ->
                 val isCurrent = !isGuestMode && account.id == currentUser.id
                 Surface(
-                  shape = RoundedCornerShape(12.dp),
+                  shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
                   color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                   border = androidx.compose.foundation.BorderStroke(
                     1.dp,
@@ -660,7 +660,7 @@ fun SettingsScreen(
                       if (!isCurrent) {
                         FilledTonalButton(
                           onClick = { viewModel.switchAccount(account) },
-                          shape = RoundedCornerShape(8.dp),
+                          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
                           contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                           modifier = Modifier.heightIn(min = 44.dp)
                         ) {
@@ -691,7 +691,7 @@ fun SettingsScreen(
 
           OutlinedButton(
             onClick = { viewModel.navigateTo(com.example.ui.viewmodel.Screen.Login) },
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
             modifier = Modifier
               .fillMaxWidth()
               .heightIn(min = 48.dp)
@@ -743,7 +743,7 @@ fun SettingsScreen(
             )
             Button(
               onClick = { showAddSubjectDialog = true },
-              shape = RoundedCornerShape(10.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 20.dp)),
               modifier = Modifier.heightIn(min = 44.dp)
             ) {
               Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -825,7 +825,7 @@ fun SettingsScreen(
           Spacer(modifier = Modifier.height(16.dp))
           OutlinedButton(
             onClick = { viewModel.seedSampleData() },
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 20.dp)),
             modifier = Modifier
               .fillMaxWidth()
               .height(44.dp)
@@ -836,7 +836,7 @@ fun SettingsScreen(
           Spacer(modifier = Modifier.height(12.dp))
           OutlinedButton(
             onClick = { showDeleteSampleDataDialog = true },
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 20.dp)),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
             modifier = Modifier

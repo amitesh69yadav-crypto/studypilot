@@ -368,7 +368,7 @@ private fun TableView(table: MarkdownBlock.Table, isUser: Boolean) {
     ) {
       table.rows.forEachIndexed { rowIdx, rowCells ->
         Surface(
-          shape = RoundedCornerShape(8.dp),
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(12.dp, 12.dp)),
           color = if (isUser) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
           modifier = Modifier.fillMaxWidth()
         ) {

@@ -224,7 +224,7 @@ fun ActiveQuizScreen(
               ) {
                 Column(modifier = Modifier.weight(1f)) {
                   Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp)),
                     color = MaterialTheme.colorScheme.primaryContainer
                   ) {
                     Text(
@@ -260,7 +260,7 @@ fun ActiveQuizScreen(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Surface(
-                  shape = RoundedCornerShape(8.dp),
+                  shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(18.dp, 20.dp)),
                   color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                   Text(
@@ -365,7 +365,7 @@ fun ActiveQuizScreen(
                     onValueChange = { viewModel.answerCurrentQuestion(it) },
                     placeholder = { Text("Type short answer...") },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(14.dp, 16.dp))
                   )
                 }
               }
@@ -391,7 +391,7 @@ fun ActiveQuizScreen(
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, color = Color.White),
                     minLines = 6,
                     maxLines = 10,
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(14.dp, 16.dp))
                   )
                 }
               }
@@ -558,7 +558,7 @@ fun QuizResultsView(
             if (correctCount < total) {
               OutlinedButton(
                 onClick = onRetryMistakes,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 modifier = Modifier
                   .weight(1f)
@@ -572,7 +572,7 @@ fun QuizResultsView(
 
             Button(
               onClick = onDone,
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
               contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
               modifier = Modifier
                 .weight(1f)
@@ -618,7 +618,7 @@ fun QuizResultsView(
               modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
             Surface(
-              shape = RoundedCornerShape(8.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(14.dp, 16.dp)),
               color = if (isCorrect) EmeraldSuccess.copy(alpha = 0.15f) else RoseError.copy(alpha = 0.15f)
             ) {
               Text(
@@ -659,7 +659,7 @@ fun QuizResultsView(
 
           Spacer(modifier = Modifier.height(8.dp))
           Surface(
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(14.dp, 16.dp)),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
           ) {
             Text(

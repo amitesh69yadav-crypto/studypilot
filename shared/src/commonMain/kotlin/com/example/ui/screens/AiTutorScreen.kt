@@ -1180,7 +1180,7 @@ private fun TutorSessionHistoryCard(
 
           Button(
             onClick = onClick,
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(14.dp, 16.dp)),
             modifier = Modifier.heightIn(min = 40.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)
           ) {

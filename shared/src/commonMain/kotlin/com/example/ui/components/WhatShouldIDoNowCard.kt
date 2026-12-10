@@ -159,7 +159,7 @@ fun WhatShouldIDoNowCard(
                   containerColor = MaterialTheme.colorScheme.primary,
                   contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(12.dp, 16.dp)),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 modifier = Modifier
                   .weight(1f)
@@ -173,7 +173,7 @@ fun WhatShouldIDoNowCard(
               OutlinedButton(
                 onClick = { onAskAiTutor(active) },
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(12.dp, 16.dp)),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
@@ -186,7 +186,7 @@ fun WhatShouldIDoNowCard(
               // Same shape and weight as its neighbours, so the row reads as three even choices.
               OutlinedButton(
                 onClick = { onEditSessionClick(active) },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(12.dp, 16.dp)),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -258,7 +258,7 @@ fun WhatShouldIDoNowCard(
                   containerColor = MaterialTheme.colorScheme.primary,
                   contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(12.dp, 16.dp)),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 modifier = Modifier
                   .weight(1f)
@@ -271,7 +271,7 @@ fun WhatShouldIDoNowCard(
 
               OutlinedButton(
                 onClick = { onEditSessionClick(next) },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(12.dp, 16.dp)),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -315,7 +315,7 @@ fun WhatShouldIDoNowCard(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
               ),
-              shape = RoundedCornerShape(10.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(12.dp, 16.dp)),
               contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
               modifier = Modifier.weight(1f).height(42.dp)
             ) {

@@ -194,7 +194,7 @@ fun QuizScreen(
             Button(
               onClick = { viewModel.startWeekendQuiz(forceWeakOnly = false) },
               enabled = !isAiLoading && quizTopics.isNotEmpty(),
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
               contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
               modifier = Modifier
                 .weight(1f)
@@ -215,7 +215,7 @@ fun QuizScreen(
               OutlinedButton(
                 onClick = { viewModel.startWeekendQuiz(forceWeakOnly = true) },
                 enabled = !isAiLoading,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(20.dp, 20.dp)),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 modifier = Modifier
                   .weight(1f)
@@ -257,7 +257,7 @@ fun QuizScreen(
                   selected = quizConfig.quizDays.contains(day, ignoreCase = true),
                   onClick = { viewModel.updateQuizConfig(quizConfig.copy(quizDays = day)) },
                   label = { Text(day, fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                  shape = RoundedCornerShape(10.dp)
+                  shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))
                 )
               }
             }
@@ -275,7 +275,7 @@ fun QuizScreen(
                   selected = quizConfig.questionCount == count,
                   onClick = { viewModel.updateQuizConfig(quizConfig.copy(questionCount = count)) },
                   label = { Text("$count Qs", fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                  shape = RoundedCornerShape(10.dp)
+                  shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))
                 )
               }
             }
@@ -293,7 +293,7 @@ fun QuizScreen(
                   selected = quizConfig.difficulty == diff,
                   onClick = { viewModel.updateQuizConfig(quizConfig.copy(difficulty = diff)) },
                   label = { Text(diff, fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                  shape = RoundedCornerShape(10.dp)
+                  shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))
                 )
               }
             }
@@ -411,7 +411,7 @@ fun QuizScreen(
           if (untestedTopics.isNotEmpty()) {
             Spacer(modifier = Modifier.height(12.dp))
             Surface(
-              shape = RoundedCornerShape(8.dp),
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
               color = AmberAccent.copy(alpha = 0.1f)
             ) {
               Text(

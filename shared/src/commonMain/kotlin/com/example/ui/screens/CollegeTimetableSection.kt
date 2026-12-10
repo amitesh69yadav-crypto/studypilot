@@ -270,7 +270,7 @@ fun CollegeTimetableView(
           }
 
           Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp)),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
             modifier = Modifier.fillMaxWidth()
           ) {
@@ -302,7 +302,7 @@ fun CollegeTimetableView(
                 val planDates = if (previewMode == 0) monthDatesFor(anchorDate) else currentWeekDates
                 viewModel.planStudyAroundCollege(planDates)
               },
-              shape = RoundedCornerShape(10.dp)
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))
             ) {
               Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(Modifier.width(6.dp))
@@ -325,7 +325,7 @@ fun CollegeTimetableView(
                   }
                 },
                 enabled = !pickingTimetables,
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))
               ) {
                 Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -334,7 +334,7 @@ fun CollegeTimetableView(
             }
             OutlinedButton(
               onClick = { showPasteDialog = true },
-              shape = RoundedCornerShape(10.dp)
+              shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))
             ) {
               Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(Modifier.width(6.dp))
@@ -344,14 +344,14 @@ fun CollegeTimetableView(
               OutlinedButton(
                 onClick = { viewModel.importConnections() },
                 enabled = !conn.busy,
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))
               ) {
                 Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(if (conn.busy) "Updating…" else "Sync apps", maxLines = 1)
               }
             } else {
-              OutlinedButton(onClick = onOpenConnections, shape = RoundedCornerShape(10.dp)) {
+              OutlinedButton(onClick = onOpenConnections, shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 16.dp))) {
                 Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Connect Canvas / Classroom", maxLines = 1)
@@ -598,13 +598,13 @@ private fun CollegeCalendarPreviewCard(
                 modifier = Modifier
                   .weight(1f)
                   .height(if (previewMode == 0) 56.dp else 72.dp)
-                  .clip(RoundedCornerShape(10.dp))
+                  .clip(RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 14.dp)))
                   .background(bg)
                   .then(
                     if (isSelected || isToday) Modifier.border(
                       width = if (isSelected) 1.5.dp else 1.dp,
                       color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                      shape = RoundedCornerShape(10.dp)
+                      shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(16.dp, 14.dp))
                     ) else Modifier
                   )
                   .clickable { onPickDay(date) }
@@ -721,7 +721,7 @@ private fun CollegeEntryCard(
     border = BorderStroke(1.dp, tint.copy(alpha = 0.25f))
   ) {
     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-      Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+      Box(Modifier.size(36.dp).clip(RoundedCornerShape(com.example.ui.theme.concentricRadius(14.dp, 14.dp, innerHeight = 36.dp))).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = tagText, tint = tint, modifier = Modifier.size(18.dp))
       }
       Spacer(Modifier.width(12.dp))
@@ -804,9 +804,9 @@ fun DashboardCollegeCard(
         Spacer(Modifier.width(8.dp))
         Text("College Calendar", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
         Surface(
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(14.dp, 14.dp)),
           color = if (merged) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-          modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { viewModel.setMergeCollegeTimetable(!merged) }
+          modifier = Modifier.clip(RoundedCornerShape(com.example.ui.theme.concentricRadius(14.dp, 14.dp))).clickable { viewModel.setMergeCollegeTimetable(!merged) }
         ) {
           Text(
             if (merged) "Merged" else "Separate",
@@ -825,9 +825,9 @@ fun DashboardCollegeCard(
         tabNames.forEachIndexed { idx, label ->
           val active = miniTab == idx
           Surface(
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(14.dp, 14.dp)),
             color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-            modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { miniTab = idx }
+            modifier = Modifier.weight(1f).clip(RoundedCornerShape(com.example.ui.theme.concentricRadius(14.dp, 14.dp))).clickable { miniTab = idx }
           ) {
             Text(
               label,
@@ -853,7 +853,7 @@ fun DashboardCollegeCard(
         list.take(3).forEach { entry ->
           val dotColor = kindColor(entry.kind)
           Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpenCollegeTimetable).padding(vertical = 3.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(com.example.ui.theme.concentricRadius(14.dp, 14.dp))).clickable(onClick = onOpenCollegeTimetable).padding(vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically
           ) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
@@ -875,8 +875,10 @@ fun DashboardCollegeCard(
 @Composable
 private fun TimetableLinkBox(feeds: List<String>, busy: Boolean, onAdd: (String) -> Unit, onRemove: (String) -> Unit) {
   var link by remember { mutableStateOf("") }
+  // Inside the College card (radius 16, padding 16); the box's own content sits 12dp in.
+  val boxRadius = com.example.ui.theme.concentricRadius(16.dp, 16.dp)
   Surface(
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(boxRadius),
     color = if (feeds.isEmpty()) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
     modifier = Modifier.fillMaxWidth()
   ) {
@@ -919,7 +921,7 @@ private fun TimetableLinkBox(feeds: List<String>, busy: Boolean, onAdd: (String)
         Button(
           onClick = { onAdd(link); link = "" },
           enabled = !busy && Regex("(?i)^(https?|webcals?)://\\S+$").matches(link),
-          shape = RoundedCornerShape(10.dp)
+          shape = RoundedCornerShape(com.example.ui.theme.concentricRadius(boxRadius, 10.dp))
         ) { Text(if (busy) "Importing…" else "Add") }
       }
     }

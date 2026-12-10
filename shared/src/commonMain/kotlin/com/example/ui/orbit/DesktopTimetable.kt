@@ -377,7 +377,8 @@ private fun DayAgenda(
       Row(
         Modifier
           .fillMaxWidth()
-          .clip(RoundedCornerShape(16.dp))
+          // Inside the agenda panel (radius 26, padding 20): concentric with its corners.
+          .clip(RoundedCornerShape(com.example.ui.theme.concentricRadius(26.dp, 20.dp)))
           .clickable { onOpen(b.session) }
           .pointerHoverIcon(PointerIcon.Hand)
           .padding(vertical = 6.dp, horizontal = 4.dp),
