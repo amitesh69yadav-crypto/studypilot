@@ -1012,4 +1012,25 @@ object AcademicClassifier {
     }
     return out
   }
+
+  // --- Timetable feeds that put things in other fields ---
+
+  /** A room code on its own: "D.2.10", "i.1.03", "E.0.04", "P2.0.01", "K.2.55". */
+  private val ROOM_CODE_RE = Regex("""^\s*[A-Za-z]{1,2}\.?\s?\d{1,2}\.\d{1,3}(\.\d{1,3})?\s*$""")
+
+  /**
+   * A calendar event's class name and room. Some timetables (TimeEdit) put the room in the title
+   * and "course code (group) lecturer" in the location; then they're swapped, and the course
+   * name loses its codes ("Operating Systems and Security 4024355ENR (Algemeen 2627)" becomes
+   * "Operating Systems and Security"). Other events come back as they are.
+   */
+  fun classAndRoom(summary: String, location: String): Pair<String, String> {
+    if (!ROOM_CODE_RE.matches(summary) || location.isBlank()) return summary to location
+    val firstLine = location.lines().firstOrNull { it.isNotBlank() }.orEmpty()
+    val course = firstLine
+      .replace(Regex("""\s+\d{5,}[A-Z]{2,4}\b.*$"""), "")
+      .replace(Regex("""\s*\((?:Algemeen|General)?\s*\d{4}\)\s*$""", RegexOption.IGNORE_CASE), "")
+      .trim()
+    return (course.ifBlank { firstLine.trim() }) to summary.trim()
+  }
 }

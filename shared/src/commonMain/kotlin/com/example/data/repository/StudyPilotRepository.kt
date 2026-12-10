@@ -438,7 +438,12 @@ class StudyPilotRepository(
    * holidays). Each imported event remembers its UID ("ics:<feed>:<uid>:<date>"), so re-importing
    * updates moved events and drops cancelled future ones without duplicates.
    */
-  suspend fun importCalendar(userId: String, feedUrl: String, events: List<com.example.data.connect.CalendarEvent>, today: String): ImportSummary {
+  suspend fun importCalendar(userId: String, feedUrl: String, feedEvents: List<com.example.data.connect.CalendarEvent>, today: String): ImportSummary {
+    // Class name in the title and room in the location, whichever way round the feed has them.
+    val events = feedEvents.map { e ->
+      val (name, room) = com.example.data.connect.AcademicClassifier.classAndRoom(e.summary, e.location)
+      if (name == e.summary) e else e.copy(summary = name, location = room, description = listOf(e.location, e.description).filter { it.isNotBlank() }.joinToString("\n"))
+    }
     val feed = "ics:" + feedUrl.trim().hashCode().toUInt().toString(16) + ":"
     val existing = dao.getSessionsListForUser(userId)
     val mine = existing.filter { it.googleCalendarEventId?.startsWith(feed) == true }.associateBy { it.googleCalendarEventId!! }
@@ -450,9 +455,13 @@ class StudyPilotRepository(
     var newTasks = 0
     val seen = HashSet<String>()
 
+    // "Algorithms and Data Structures" is the subject "Algorithms and Data Structures - 005412" too.
+    fun bare(name: String) = name.substringBefore(" - ").replace(Regex("""\s*\(\d{4}\)\s*$"""), "").trim()
     fun matchedSubjectFor(e: com.example.data.connect.CalendarEvent): Subject? = subjects.firstOrNull { s ->
-      (s.code.isNotBlank() && e.summary.contains(s.code, ignoreCase = true)) ||
+      (s.code.isNotBlank() && s.code.length >= 3 && e.summary.contains(s.code, ignoreCase = true)) ||
         e.summary.contains(s.name, ignoreCase = true) ||
+        (bare(s.name).length >= 4 && bare(e.summary).equals(bare(s.name), ignoreCase = true)) ||
+        (bare(s.name).length >= 6 && e.summary.contains(bare(s.name), ignoreCase = true)) ||
         (s.name.length >= 4 && e.description.contains(s.name, ignoreCase = true))
     }
 
@@ -476,7 +485,10 @@ class StudyPilotRepository(
               startTime = if (e.allDay) "" else e.startTime,
               endTime = if (e.allDay) "" else e.endTime,
               location = e.location,
-              topic = e.summary.take(120),
+              subjectId = subject?.id ?: old.subjectId,
+              subjectName = subjectName,
+              // A topic Canvas added ("HOC 4: Nested classes…") is kept over the bare course name.
+              topic = if (old.topic.length > e.summary.length && old.topic.isNotBlank() && !old.topic.equals(subjectName, true)) old.topic else e.summary.take(120),
               source = "COLLEGE_ICS",
               eventKind = kind
             )
@@ -647,20 +659,48 @@ class StudyPilotRepository(
         val evSubjectName = if (ev.kind == "HOLIDAY") "Holiday" else subject.name
         val evSubjectId = if (ev.kind == "HOLIDAY") 0L else subject.id
 
-        val uploadMatch = if (lmsSessionMap[ref] == null) {
+        fun overlaps(s1: String, e1: String, s2: String, e2: String): Boolean {
+          fun m(t: String) = t.split(':').let { p -> (p.getOrNull(0)?.toIntOrNull() ?: return@let null) * 60 + (p.getOrNull(1)?.toIntOrNull() ?: 0) }
+          val a1 = m(s1) ?: return false; val b1 = m(e1) ?: (a1 + 60)
+          val a2 = m(s2) ?: return false; val b2 = m(e2) ?: (a2 + 60)
+          return a1 < b2 && a2 < b1
+        }
+        val uploadMatch = if (lmsSessionMap[ref] == null || ev.kind == "LECTURE") {
           existingSessions.firstOrNull { s ->
-            s.source.equals("COLLEGE_UPLOAD", true) &&
+            (s.source.equals("COLLEGE_UPLOAD", true) || s.source.equals("COLLEGE_ICS", true)) &&
               (s.subjectId == evSubjectId || s.subjectName.equals(evSubjectName, true)) &&
               (
-                (s.date == ev.date && (s.topic.equals(ev.title, true) || s.startTime == ev.startTime ||
-                  existingSessions.count { it.source.equals("COLLEGE_UPLOAD", true) && it.date == ev.date && it.subjectName.equals(evSubjectName, true) } == 1)) ||
+                (s.date == ev.date && (s.topic.equals(ev.title, true) || s.startTime == ev.startTime || overlaps(s.startTime, s.endTime, ev.startTime, ev.endTime))) ||
                   (s.topic.equals(ev.title, true) && kotlin.math.abs(daysDiffSimple(s.date, ev.date)) <= 7)
                 )
           }
         } else null
 
-        val old = lmsSessionMap[ref] ?: uploadMatch
-        if (old != null) {
+        // The official timetable has this class: Canvas's own copy (from an earlier sync) goes, and
+        // the official entry carries Canvas's topic from now on.
+        val ownCopy = lmsSessionMap[ref]
+        if (uploadMatch != null && ownCopy != null && ownCopy.id != uploadMatch.id && ev.kind == "LECTURE") {
+          dao.deleteSessionById(ownCopy.id)
+          existingSessions.removeAll { it.id == ownCopy.id }
+          lmsSessionMap.remove(ref)
+        }
+        val old = (if (ev.kind == "LECTURE") uploadMatch else null) ?: lmsSessionMap[ref] ?: uploadMatch
+        // A live change (an announcement, or Canvas's own calendar) may move the official timetable's
+        // class; an overview table on a course page may not (it isn't kept up to date).
+        val liveChange = ":ann:" in ev.uid || ":cal:" in ev.uid && ":pg:" !in ev.uid
+        if (old != null && !liveChange && (old.source.equals("COLLEGE_UPLOAD", true) || old.source.equals("COLLEGE_ICS", true))) {
+          // The official timetable's entry: it says when and where; Canvas only adds what the class is about.
+          val official = old.copy(
+            topic = if (ev.kind == "LECTURE" && ev.title.length > 3) ev.title.take(120) else old.topic,
+            notes = listOf(old.notes, ev.description.take(800)).filter { it.isNotBlank() }.distinct().joinToString("\n\n").take(1500)
+          )
+          if (official != old) {
+            dao.updateSession(official)
+            existingSessions.replaceAll { if (it.id == old.id) official else it }
+            updated++
+          }
+          lmsSessionMap[ref] = official
+        } else if (old != null) {
           val changed = old.copy(
             subjectId = evSubjectId,
             subjectName = evSubjectName,
@@ -1533,12 +1573,36 @@ class StudyPilotRepository(
             sessionsUpdated++
           }
         } else {
-          // If Canvas already imported this exact class, keep Canvas as live source rather than duplicating.
-          val existsInCollege = existingSessions.any {
-            it.isCollegeEvent && it.date == ev.date && it.startTime == ev.startTime &&
-              (it.topic.equals(ev.title, true) || it.subjectName.equals(subjectName, true))
+          // The same class from Canvas (or another import): one entry. The official timetable is the
+          // authority on when and where, so its time and room win; Canvas's topic title stays.
+          fun mins(t: String) = t.split(':').let { p -> (p.getOrNull(0)?.toIntOrNull() ?: return@let null) * 60 + (p.getOrNull(1)?.toIntOrNull() ?: 0) }
+          val evStart = mins(ev.startTime)
+          val evEnd = mins(ev.endTime) ?: evStart?.plus(60)
+          val same = existingSessions.firstOrNull {
+            it.isCollegeEvent && it.date == ev.date && it.googleCalendarEventId?.startsWith("upload:") != true &&
+              (it.topic.equals(ev.title, true) || it.subjectName.equals(subjectName, true)) &&
+              (it.startTime == ev.startTime || run {
+                val s0 = mins(it.startTime); val e0 = mins(it.endTime) ?: s0?.plus(60)
+                s0 != null && evStart != null && s0 < (evEnd ?: evStart) && evStart < (e0 ?: s0)
+              })
           }
-          if (!existsInCollege) {
+          if (same != null) {
+            // It becomes the timetable's entry (so a later Canvas sync can't put its own time and
+            // "On campus" back), keeping Canvas's topic.
+            val merged = same.copy(
+              startTime = ev.startTime.ifBlank { same.startTime },
+              endTime = ev.endTime.ifBlank { same.endTime },
+              location = ev.location.ifBlank { same.location },
+              googleCalendarEventId = ref,
+              source = "COLLEGE_UPLOAD"
+            )
+            if (merged != same) {
+              dao.updateSession(merged)
+              existingSessions.replaceAll { if (it.id == same.id) merged else it }
+              uploadMap[ref] = merged
+              sessionsUpdated++
+            }
+          } else {
             val inserted = TimetableSession(
               userId = userId,
               subjectId = subjectId,

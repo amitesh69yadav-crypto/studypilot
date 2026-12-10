@@ -494,14 +494,7 @@ object DocumentText {
   }
 
   private fun zipEntries(bytes: ByteArray, keep: (String) -> Boolean): Map<String, String> {
-    val out = HashMap<String, String>()
-    ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-      while (true) {
-        val e = zip.nextEntry ?: break
-        if (!e.isDirectory && keep(e.name)) out[e.name] = zip.readBytes().toString(Charsets.UTF_8)
-      }
-    }
-    return out
+    return ZipEntries.read(bytes, keep).mapValuesTo(HashMap()) { it.value.toString(Charsets.UTF_8) }
   }
 
   private val textRun = Regex("<a:t>([^<]*)</a:t>|<w:t(?: [^>]*)?>([^<]*)</w:t>|<a:br/>|</a:p>|</w:p>|<w:tab/>|<w:br/>")

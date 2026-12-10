@@ -38,20 +38,7 @@ internal object OoxmlExtractor {
     }
   }
 
-  private fun unzip(bytes: ByteArray): Map<String, ByteArray> {
-    val map = LinkedHashMap<String, ByteArray>()
-    ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-      var entry = zip.nextEntry
-      while (entry != null) {
-        if (!entry.isDirectory) {
-          map[entry.name] = zip.readBytes()
-        }
-        zip.closeEntry()
-        entry = zip.nextEntry
-      }
-    }
-    return map
-  }
+  private fun unzip(bytes: ByteArray): Map<String, ByteArray> = ZipEntries.read(bytes)
 
   private fun extractPptx(entries: Map<String, ByteArray>): List<String> {
     val slideRegex = Regex("""^ppt/slides/slide(\d+)\.xml$""")

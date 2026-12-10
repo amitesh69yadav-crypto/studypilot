@@ -399,7 +399,8 @@ class ConnectionsTest {
         assignments = emptyList(),
         events = listOf(
           com.example.data.connect.LmsCalendarItem(
-            uid = "canvas:99:pg:cal:row1",
+            // An announcement: a live change, which moves the timetable's class.
+            uid = "canvas:99:ann:0:txt:1:2026-12-08",
             title = "Routing Lecture",
             kind = "LECTURE",
             date = "2026-12-08",

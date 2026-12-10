@@ -2578,7 +2578,17 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
             url.dropLast(5) + ".ics"
           } else url
           val text = runCatching { com.example.data.connect.LmsHttp.get(candidateUrl) }
-            .getOrElse { if (candidateUrl != url) com.example.data.connect.LmsHttp.get(url) else throw it }
+            .getOrElse { first ->
+              // TimeEdit: a page link ("ri….html") is behind the university login, and its calendar
+              // version only works for a link made with Subscribe. Say what to do instead.
+              if (url.contains("timeedit", ignoreCase = true)) {
+                throw com.example.data.connect.LmsException(
+                  "TimeEdit needs your university login for this link. In TimeEdit press Subscribe (Abonneren) and paste " +
+                    "that calendar link here, or export the schedule to Excel and use Upload timetable."
+                )
+              }
+              if (candidateUrl != url) com.example.data.connect.LmsHttp.get(url) else throw first
+            }
           if (text.contains("BEGIN:VCALENDAR")) {
             val events = com.example.data.connect.Ical.parse(text, now - 150 * 86_400_000L, now + 240 * 86_400_000L)
             repository.importCalendar(uid, url, events, today).toString()
