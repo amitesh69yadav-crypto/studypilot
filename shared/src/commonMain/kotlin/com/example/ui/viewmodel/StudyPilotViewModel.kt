@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -2221,9 +2222,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
         if (isEmpty()) append("Selected files were already imported or unsupported")
       }
       _snackbarMessage.emit(summary)
-      for (id in res.importantIds) {
-        scanWithChosenReader(uid, id)
-      }
+      readAll(uid, res.importantIds)
     }
   }
 
@@ -2351,10 +2350,18 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
   }
 
   /** Reads a document into topics with the API keys best suited to it (see StudyAi.cloudsFor). */
+  /** Two documents are read side by side; more would only queue behind the same API keys. */
+  private val readSlots = kotlinx.coroutines.sync.Semaphore(2)
+
+  /** Reads several documents, two at a time, instead of one after another. */
+  private suspend fun readAll(uid: String, ids: List<Long>) = kotlinx.coroutines.coroutineScope {
+    ids.map { id -> async { runCatching { scanWithChosenReader(uid, id) } } }.awaitAll()
+  }
+
   private suspend fun scanWithChosenReader(uid: String, id: Long, selectedPages: Set<Int>? = null): Boolean {
     if (!activeScanDocIds.add(id)) return false
     return try {
-      repository.scanDocument(uid, id, selectedPages).also { ok ->
+      readSlots.withPermit { repository.scanDocument(uid, id, selectedPages) }.also { ok ->
         // Its subject gets questions ready for a quiz straight away.
         if (ok) repository.document(id)?.let { topUpReserve(setOf(it.subjectId)) }
       }
@@ -2387,7 +2394,7 @@ class StudyPilotViewModel(private val platform: Platform) : ViewModel() {
     val uid = _currentUser.value.id
     val unfinished = runCatching { repository.courseDocuments(uid).first() }.getOrDefault(emptyList())
       .filter { it.isImportant && it.quizStatus in listOf("queued", "queued_ocr", "reading", "topics") && it.localPath.isNotBlank() && java.io.File(it.localPath).isFile }
-    for (doc in unfinished) runCatching { scanWithChosenReader(uid, doc.id) }
+    readAll(uid, unfinished.map { it.id })
   }
 
   /** A quiz on one document's topics. */

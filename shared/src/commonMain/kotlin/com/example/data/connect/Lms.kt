@@ -1,5 +1,8 @@
 package com.example.data.connect
 
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -241,7 +244,12 @@ class CanvasSource(baseUrl: String, private val token: String) : LmsSource {
 
     val schedulePageRe = Regex("(?i)(calendar|schedule|timetable|roster|rooster|lessen|planning|overview|exam)")
 
-    return activeCourses.mapIndexed { idx, c ->
+    // Courses load side by side (four at a time) instead of one after another: each course is a dozen
+    // requests that mostly wait on the network.
+    val gate = kotlinx.coroutines.sync.Semaphore(4)
+    return kotlinx.coroutines.coroutineScope {
+      activeCourses.mapIndexed { idx, c ->
+        async(kotlinx.coroutines.Dispatchers.IO) { gate.withPermit {
         val id = c.getLong("id")
         val courseName = c.optString("name").trim()
         val topics = mutableListOf<LmsTopic>()
@@ -405,7 +413,9 @@ class CanvasSource(baseUrl: String, private val token: String) : LmsSource {
           events = AcademicClassifier.combineLectures(events.distinctBy { it.uid }),
           files = files.distinctBy { it.externalId }
         )
-      }
+      } }
+      }.awaitAll()
+    }
   }
 
 }

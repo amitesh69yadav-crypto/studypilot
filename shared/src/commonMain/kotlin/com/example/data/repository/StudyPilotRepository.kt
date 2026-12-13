@@ -1968,9 +1968,10 @@ class StudyPilotRepository(
       wholePdf?.forEach { t -> byTitle.getOrPut(t.title.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()) { mutableListOf() } += t }
       val builtIn = mutableListOf<Pair<String, String>>()
       var fallbackWhy: String? = null
-      // Up to three parts at once: each key answers in turn, and a busy one hands over to the next.
+      // Two parts per key that can read at once (3 to 6): each key answers in turn, and a busy one
+      // hands over to the next. More keys, faster reading.
       val read = java.util.concurrent.atomic.AtomicInteger()
-      val gate = kotlinx.coroutines.sync.Semaphore(3)
+      val gate = kotlinx.coroutines.sync.Semaphore((ai.cloudsFor(com.example.data.ai.AiJob.READ).size * 2).coerceIn(3, 6))
       val answers = kotlinx.coroutines.coroutineScope {
         targetSections.map { section ->
           async {
@@ -2501,7 +2502,10 @@ class StudyPilotRepository(
       .groupBy { t -> t.uploadedFileName?.takeIf { t.sourceType == "COURSE_FILE" && it.startsWith("upload:") } ?: "subject:${t.subjectId}" }
       // Documents first: they were just added, and "Make quiz" on them is what's waited for.
       .entries.sortedBy { !it.key.startsWith("upload:") }.map { it.value }
-    for (topics in groups) {
+    // Three subjects or documents fill at once (each mostly waits on the AI), not one after another.
+    val slots = kotlinx.coroutines.sync.Semaphore(3)
+    kotlinx.coroutines.coroutineScope {
+    groups.map { topics -> async { slots.withPermit {
         run {
           val ready = topics.associateWith { t ->
             savedQuestions(t, config).count { LocalAiEngine.questionKey(it) !in history && !LocalAiEngine.isNearDuplicate(it.questionText, askedWords) }
@@ -2514,7 +2518,8 @@ class StudyPilotRepository(
             currentCoroutineContext().ensureActive()
             ai.waitForCloud()
             val topic = ready.minByOrNull { it.value }?.key ?: break
-            val made = writeNewQuestions(topic, minOf(2, missing), config, savedQuestions(topic, config), history.keys, concepts[topic.title], distractors, modelOnly = true)
+            // Four per request: fewer round trips to the AI for the same number of questions.
+            val made = writeNewQuestions(topic, minOf(4, missing), config, savedQuestions(topic, config), history.keys, concepts[topic.title], distractors, modelOnly = true)
             // A topic the model gives nothing for isn't asked again this time.
             ready[topic] = if (made.isEmpty()) Int.MAX_VALUE else ready.getValue(topic) + made.size
             if (made.isEmpty()) failures++ else failures = 0
@@ -2522,6 +2527,7 @@ class StudyPilotRepository(
             written.addAndGet(made.size)
           }
         }
+    } } }.awaitAll()
     }
     return written.get()
   }
